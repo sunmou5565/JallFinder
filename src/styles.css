@@ -1,0 +1,564 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@theme {
+  --animate-preview-enter: preview-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-preview-exit: preview-exit 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  --animate-context-menu-enter: context-menu-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes preview-enter {
+    from { opacity: 0.12; filter: blur(2px); transform: translateX(28px); }
+    to { opacity: 1; filter: blur(0); transform: translateX(0); }
+  }
+
+  @keyframes preview-exit {
+    from { opacity: 1; transform: translateX(0); }
+    to { opacity: 0; filter: blur(1px); transform: translateX(20px); }
+  }
+
+  @keyframes context-menu-enter {
+    from { opacity: 0; transform: translateY(-7px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+    font-family: Inter, "SF Pro Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: transparent;
+  }
+
+  /* 仅主窗限制最小尺寸；设置窗口是独立文档，不能被撑大 */
+  body.jf-main-body {
+    min-width: 900px;
+    min-height: 620px;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+}
+
+:root[data-mode="light"] {
+  color-scheme: light;
+}
+
+/* jallfinder 语义 token：所有组件颜色都引用这里，亮/暗只改这一处 */
+:root {
+  --jf-fg: #c8d0dc;
+  --jf-fg-strong: #dbe2ec;
+  --jf-fg-muted: rgba(168, 180, 198, 0.58);
+  --jf-fg-faint: rgba(148, 162, 182, 0.4);
+  --jf-border: rgba(255, 255, 255, 0.06);
+  --jf-border-strong: rgba(255, 255, 255, 0.12);
+  --jf-surface-1: rgba(255, 255, 255, 0.03);
+  --jf-surface-2: rgba(255, 255, 255, 0.055);
+  --jf-surface-3: rgba(255, 255, 255, 0.095);
+  --jf-hover: rgba(255, 255, 255, 0.06);
+  --jf-scroll-thumb: rgba(255, 255, 255, 0.14);
+  --jf-scroll-thumb-hover: rgba(255, 255, 255, 0.28);
+  --jf-sidebar: rgba(9, 12, 18, 0.23);
+  --jf-panel: rgba(15, 18, 25, 0.48);
+  --jf-overlay: rgba(24, 29, 40, 0.96);
+  --jf-media: rgba(8, 11, 17, 0.2);
+  --jf-media-deep: rgba(6, 8, 12, 0.36);
+  --jf-preview-bg: #11151d;
+  --jf-video: #090c12;
+  --jf-thumb: linear-gradient(145deg, rgba(125, 145, 185, 0.12), rgba(45, 53, 69, 0.18));
+  --jf-thumb-folder: linear-gradient(145deg, rgba(111, 139, 186, 0.2), rgba(49, 58, 77, 0.23));
+  --jf-badge: rgba(13, 16, 23, 0.58);
+  --jf-accent: #93aed8;
+  /* HeroUI 控件用的饱和强调色 */
+  --ui-accent: #4a67b0;
+  --jf-accent-strong: #7e97c0;
+  --jf-accent-soft: rgba(141, 169, 232, 0.16);
+  --jf-accent-border: rgba(146, 179, 241, 0.24);
+  --jf-accent-on: #0c1322;
+  --jf-danger: #ff9da7;
+  --jf-danger-solid: #c94c58;
+  --jf-danger-bg: rgba(112, 33, 43, 0.2);
+  --jf-danger-border: rgba(224, 103, 116, 0.22);
+  --jf-ok: #75c7a0;
+  --jf-warn: #e6c07b;
+  --jf-warn-bg: rgba(230, 192, 123, 0.08);
+  --jf-icon-image: #85c8bd;
+  --jf-icon-video: #c3a1f5;
+  --jf-icon-audio: #e8b787;
+  --jf-icon-code: #9fc4ec;
+  --jf-icon-project: #d8c17d;
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(88, 111, 173, 0.12), transparent 47%), linear-gradient(135deg, rgba(24, 29, 40, 0.88), rgba(17, 21, 29, 0.86));
+  --jf-frame-inset: inset 0 1px rgba(255, 255, 255, 0.045);
+}
+
+:root[data-mode="light"] {
+  --jf-fg: #22303f;
+  --jf-fg-strong: #15202e;
+  --jf-fg-muted: rgba(48, 63, 87, 0.68);
+  --jf-fg-faint: rgba(48, 63, 87, 0.45);
+  --jf-border: rgba(28, 39, 58, 0.12);
+  --jf-border-strong: rgba(28, 39, 58, 0.22);
+  --jf-surface-1: rgba(255, 255, 255, 0.72);
+  --jf-surface-2: rgba(28, 39, 58, 0.06);
+  --jf-surface-3: rgba(28, 39, 58, 0.12);
+  --jf-hover: rgba(28, 39, 58, 0.06);
+  --jf-scroll-thumb: rgba(28, 39, 58, 0.2);
+  --jf-scroll-thumb-hover: rgba(28, 39, 58, 0.36);
+  --jf-sidebar: rgba(255, 255, 255, 0.55);
+  --jf-panel: rgba(255, 255, 255, 0.82);
+  --jf-overlay: rgba(255, 255, 255, 0.98);
+  --jf-media: rgba(232, 237, 245, 0.5);
+  --jf-media-deep: rgba(232, 237, 245, 0.72);
+  --jf-preview-bg: #ffffff;
+  --jf-video: #eef2f8;
+  --jf-thumb: linear-gradient(145deg, rgba(150, 170, 205, 0.16), rgba(228, 234, 244, 0.5));
+  --jf-thumb-folder: linear-gradient(145deg, rgba(140, 165, 210, 0.24), rgba(228, 234, 244, 0.6));
+  --jf-badge: rgba(255, 255, 255, 0.86);
+  --jf-accent: #3f5c92;
+  --ui-accent: #4a74c4;
+  --jf-accent-strong: #2f4c7f;
+  --jf-accent-soft: rgba(79, 111, 168, 0.14);
+  --jf-accent-border: rgba(63, 92, 146, 0.3);
+  --jf-accent-on: #ffffff;
+  --jf-danger: #b23b48;
+  --jf-danger-solid: #c94c58;
+  --jf-danger-bg: rgba(178, 59, 72, 0.1);
+  --jf-danger-border: rgba(178, 59, 72, 0.24);
+  --jf-ok: #2f8f68;
+  --jf-warn: #8a6a22;
+  --jf-warn-bg: rgba(196, 156, 71, 0.12);
+  --jf-icon-image: #2f8578;
+  --jf-icon-video: #7455ad;
+  --jf-icon-audio: #9a6b2f;
+  --jf-icon-code: #35618f;
+  --jf-icon-project: #8a7420;
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(103, 135, 196, 0.13), transparent 47%), linear-gradient(135deg, rgba(247, 249, 253, 0.97), rgba(232, 237, 246, 0.96));
+  --jf-frame-inset: inset 0 1px rgba(255, 255, 255, 0.6);
+}
+
+/* ===== 附加配色主题 =====
+   取色来源：Ant Design 官方色阶。
+   调色原则：
+   1) 应用主体（侧栏 / 面板 / 弹层 / 预览底 / 设置窗）使用**低饱和的近中性深色**染色，
+      让主题真的改变整体氛围，但不会像高饱和色块那样刺眼；
+   2) 强调色分两层：`--jf-accent` 柔和色用于文字/图标，`--ui-accent` 饱和色用于 HeroUI 控件；
+   3) 文字保持接近中性，避免整屏"染字"。
+*/
+
+/* 午夜蓝 — Ant Design Geek Blue */
+:root[data-accent="midnight"][data-mode="dark"] {
+  --ui-accent: #3a56b8;
+  --jf-accent: color-mix(in srgb, #597ef7 45%, #868d9b);
+  --jf-accent-strong: color-mix(in srgb, #2f54eb 55%, #6f7787);
+  --jf-accent-soft: rgba(89, 126, 247, 0.13);
+  --jf-accent-border: rgba(120, 150, 230, 0.2);
+  --jf-accent-on: #eef2fb;
+  --jf-sidebar: rgba(12, 16, 26, 0.3);
+  --jf-panel: rgba(16, 21, 34, 0.52);
+  --jf-overlay: rgba(21, 27, 42, 0.97);
+  --jf-media: rgba(9, 12, 20, 0.25);
+  --jf-media-deep: rgba(6, 9, 15, 0.45);
+  --jf-preview-bg: #0f141f;
+  --jf-video: #0a0e16;
+  --jf-thumb: linear-gradient(145deg, rgba(110, 145, 220, 0.1), rgba(38, 46, 64, 0.18));
+  --jf-thumb-folder: linear-gradient(145deg, rgba(95, 135, 215, 0.15), rgba(42, 52, 72, 0.23));
+  --jf-badge: rgba(12, 16, 24, 0.6);
+  --jf-border: rgba(173, 198, 255, 0.07);
+  --jf-border-strong: rgba(173, 198, 255, 0.14);
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(70, 110, 200, 0.1), transparent 47%), linear-gradient(135deg, rgba(16, 21, 32, 0.88), rgba(11, 15, 23, 0.86));
+  --sw-accent: var(--jf-accent);
+  --sw-bg: #161a22;
+  --sw-surface: #1a1f29;
+  --sw-surface-strong: #232a36;
+  --sw-overlay: rgba(21, 27, 42, 0.55);
+}
+
+/* 森林 — Ant Design Polar Green */
+:root[data-accent="forest"][data-mode="dark"] {
+  --ui-accent: #3f7a36;
+  --jf-accent: color-mix(in srgb, #73d13d 40%, #868d9b);
+  --jf-accent-strong: color-mix(in srgb, #52c41a 46%, #6f7787);
+  --jf-accent-soft: rgba(115, 209, 61, 0.12);
+  --jf-accent-border: rgba(120, 190, 100, 0.2);
+  --jf-accent-on: #f1fae9;
+  --jf-sidebar: rgba(14, 22, 16, 0.3);
+  --jf-panel: rgba(18, 27, 20, 0.52);
+  --jf-overlay: rgba(24, 34, 26, 0.97);
+  --jf-media: rgba(10, 16, 12, 0.25);
+  --jf-media-deep: rgba(7, 12, 8, 0.45);
+  --jf-preview-bg: #0f1611;
+  --jf-video: #0a100c;
+  --jf-thumb: linear-gradient(145deg, rgba(120, 170, 130, 0.1), rgba(42, 52, 45, 0.18));
+  --jf-thumb-folder: linear-gradient(145deg, rgba(105, 165, 115, 0.15), rgba(46, 58, 50, 0.23));
+  --jf-badge: rgba(12, 18, 14, 0.6);
+  --jf-border: rgba(149, 222, 100, 0.07);
+  --jf-border-strong: rgba(149, 222, 100, 0.14);
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(115, 209, 61, 0.08), transparent 47%), linear-gradient(135deg, rgba(17, 26, 19, 0.88), rgba(12, 19, 14, 0.86));
+  --sw-accent: var(--jf-accent);
+  --sw-bg: #171d18;
+  --sw-surface: #1b221c;
+  --sw-surface-strong: #252e26;
+  --sw-overlay: rgba(24, 34, 26, 0.55);
+}
+
+/* 暖阳 — Ant Design Gold */
+:root[data-accent="amber"][data-mode="dark"] {
+  --ui-accent: #8f6519;
+  --jf-accent: color-mix(in srgb, #ffc53d 38%, #868d9b);
+  --jf-accent-strong: color-mix(in srgb, #d48806 50%, #6f7787);
+  --jf-accent-soft: rgba(250, 173, 20, 0.12);
+  --jf-accent-border: rgba(230, 180, 90, 0.2);
+  --jf-accent-on: #1c1405;
+  --jf-sidebar: rgba(24, 20, 15, 0.3);
+  --jf-panel: rgba(31, 26, 19, 0.52);
+  --jf-overlay: rgba(39, 33, 25, 0.97);
+  --jf-media: rgba(18, 14, 10, 0.25);
+  --jf-media-deep: rgba(13, 10, 7, 0.45);
+  --jf-preview-bg: #181410;
+  --jf-video: #120f0b;
+  --jf-thumb: linear-gradient(145deg, rgba(200, 165, 110, 0.1), rgba(58, 50, 40, 0.18));
+  --jf-thumb-folder: linear-gradient(145deg, rgba(195, 155, 95, 0.15), rgba(64, 55, 43, 0.23));
+  --jf-badge: rgba(20, 17, 13, 0.6);
+  --jf-border: rgba(255, 214, 102, 0.07);
+  --jf-border-strong: rgba(255, 214, 102, 0.14);
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(250, 173, 20, 0.08), transparent 47%), linear-gradient(135deg, rgba(30, 25, 19, 0.88), rgba(20, 17, 12, 0.86));
+  --sw-accent: var(--jf-accent);
+  --sw-bg: #1d1a16;
+  --sw-surface: #221e19;
+  --sw-surface-strong: #2c2721;
+  --sw-overlay: rgba(39, 33, 25, 0.55);
+}
+
+/* 紫罗兰 — Ant Design Golden Purple */
+:root[data-accent="violet"][data-mode="dark"] {
+  --ui-accent: #6b46ad;
+  --jf-accent: color-mix(in srgb, #b37feb 45%, #868d9b);
+  --jf-accent-strong: color-mix(in srgb, #9254de 54%, #6f7787);
+  --jf-accent-soft: rgba(179, 127, 235, 0.13);
+  --jf-accent-border: rgba(180, 150, 220, 0.2);
+  --jf-accent-on: #f7f0ff;
+  --jf-sidebar: rgba(19, 16, 26, 0.3);
+  --jf-panel: rgba(24, 20, 34, 0.52);
+  --jf-overlay: rgba(31, 26, 43, 0.97);
+  --jf-media: rgba(14, 11, 20, 0.25);
+  --jf-media-deep: rgba(10, 8, 14, 0.45);
+  --jf-preview-bg: #15121d;
+  --jf-video: #100d16;
+  --jf-thumb: linear-gradient(145deg, rgba(170, 140, 220, 0.1), rgba(50, 44, 62, 0.18));
+  --jf-thumb-folder: linear-gradient(145deg, rgba(160, 125, 215, 0.15), rgba(56, 49, 70, 0.23));
+  --jf-badge: rgba(16, 13, 22, 0.6);
+  --jf-border: rgba(211, 173, 247, 0.07);
+  --jf-border-strong: rgba(211, 173, 247, 0.14);
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(146, 84, 222, 0.1), transparent 47%), linear-gradient(135deg, rgba(24, 20, 32, 0.88), rgba(16, 13, 22, 0.86));
+  --sw-accent: var(--jf-accent);
+  --sw-bg: #1a1722;
+  --sw-surface: #1f1b29;
+  --sw-surface-strong: #292436;
+  --sw-overlay: rgba(31, 26, 43, 0.55);
+}
+
+/* 品红 — Ant Design Magenta */
+:root[data-accent="magenta"][data-mode="dark"] {
+  --ui-accent: #a83271;
+  --jf-accent: color-mix(in srgb, #f759ab 38%, #868d9b);
+  --jf-accent-strong: color-mix(in srgb, #eb2f96 46%, #6f7787);
+  --jf-accent-soft: rgba(235, 47, 150, 0.11);
+  --jf-accent-border: rgba(220, 140, 180, 0.2);
+  --jf-accent-on: #fdf0f6;
+  --jf-sidebar: rgba(23, 17, 22, 0.3);
+  --jf-panel: rgba(30, 22, 28, 0.52);
+  --jf-overlay: rgba(38, 29, 36, 0.97);
+  --jf-media: rgba(18, 12, 17, 0.25);
+  --jf-media-deep: rgba(13, 8, 12, 0.45);
+  --jf-preview-bg: #17121a;
+  --jf-video: #120d14;
+  --jf-thumb: linear-gradient(145deg, rgba(200, 140, 175, 0.1), rgba(58, 46, 53, 0.18));
+  --jf-thumb-folder: linear-gradient(145deg, rgba(195, 125, 165, 0.15), rgba(64, 50, 59, 0.23));
+  --jf-badge: rgba(19, 14, 18, 0.6);
+  --jf-border: rgba(255, 173, 210, 0.07);
+  --jf-border-strong: rgba(255, 173, 210, 0.14);
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(235, 47, 150, 0.08), transparent 47%), linear-gradient(135deg, rgba(29, 22, 27, 0.88), rgba(19, 14, 18, 0.86));
+  --sw-accent: var(--jf-accent);
+  --sw-bg: #1c181d;
+  --sw-surface: #211c22;
+  --sw-surface-strong: #2b252c;
+  --sw-overlay: rgba(38, 29, 36, 0.55);
+}
+
+/* ===== 亮色下的颜色主题 =====
+   亮色模式同样只有轻微色调，强调色取同色系更深的一档，保证白底上可读。
+*/
+
+/* 午夜蓝（亮） */
+:root[data-accent="midnight"][data-mode="light"] {
+  --ui-accent: #3a5cb0;
+  --jf-accent: #2f4c8f;
+  --jf-accent-strong: #233a72;
+  --jf-accent-soft: rgba(47, 76, 143, 0.12);
+  --jf-accent-border: rgba(47, 76, 143, 0.28);
+  --jf-accent-on: #ffffff;
+  --jf-sidebar: rgba(238, 242, 252, 0.6);
+  --jf-panel: rgba(250, 252, 255, 0.85);
+  --jf-overlay: rgba(250, 252, 255, 0.99);
+  --jf-media: rgba(228, 235, 250, 0.5);
+  --jf-media-deep: rgba(226, 233, 248, 0.72);
+  --jf-preview-bg: #fdfeff;
+  --jf-video: #edf1fa;
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(103, 135, 196, 0.16), transparent 47%), linear-gradient(135deg, rgba(248, 250, 255, 0.97), rgba(233, 239, 251, 0.96));
+  --sw-accent: #2f4c8f;
+  --sw-bg: #f5f7fd;
+  --sw-surface: #ffffff;
+  --sw-surface-strong: #e9eef9;
+}
+
+/* 森林（亮） */
+:root[data-accent="forest"][data-mode="light"] {
+  --ui-accent: #3a8c52;
+  --jf-accent: #2f7a45;
+  --jf-accent-strong: #235c34;
+  --jf-accent-soft: rgba(47, 122, 69, 0.12);
+  --jf-accent-border: rgba(47, 122, 69, 0.28);
+  --jf-accent-on: #ffffff;
+  --jf-sidebar: rgba(238, 247, 240, 0.6);
+  --jf-panel: rgba(250, 254, 251, 0.85);
+  --jf-overlay: rgba(250, 254, 251, 0.99);
+  --jf-media: rgba(228, 244, 232, 0.5);
+  --jf-media-deep: rgba(224, 240, 228, 0.72);
+  --jf-preview-bg: #fdfffd;
+  --jf-video: #eef6f0;
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(103, 186, 130, 0.14), transparent 47%), linear-gradient(135deg, rgba(247, 252, 248, 0.97), rgba(233, 244, 236, 0.96));
+  --sw-accent: #2f7a45;
+  --sw-bg: #f5faf6;
+  --sw-surface: #ffffff;
+  --sw-surface-strong: #e8f2ea;
+}
+
+/* 暖阳（亮） */
+:root[data-accent="amber"][data-mode="light"] {
+  --ui-accent: #a8761d;
+  --jf-accent: #8f6519;
+  --jf-accent-strong: #6b4a10;
+  --jf-accent-soft: rgba(143, 101, 25, 0.12);
+  --jf-accent-border: rgba(143, 101, 25, 0.28);
+  --jf-accent-on: #ffffff;
+  --jf-sidebar: rgba(252, 247, 239, 0.6);
+  --jf-panel: rgba(255, 253, 248, 0.85);
+  --jf-overlay: rgba(255, 253, 248, 0.99);
+  --jf-media: rgba(248, 240, 226, 0.5);
+  --jf-media-deep: rgba(246, 236, 220, 0.72);
+  --jf-preview-bg: #fffdfa;
+  --jf-video: #f8f3ea;
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(214, 168, 86, 0.14), transparent 47%), linear-gradient(135deg, rgba(253, 250, 244, 0.97), rgba(247, 239, 227, 0.96));
+  --sw-accent: #8f6519;
+  --sw-bg: #fbf8f2;
+  --sw-surface: #ffffff;
+  --sw-surface-strong: #f3ebdd;
+}
+
+/* 紫罗兰（亮） */
+:root[data-accent="violet"][data-mode="light"] {
+  --ui-accent: #7a52c4;
+  --jf-accent: #6b46ad;
+  --jf-accent-strong: #4f3184;
+  --jf-accent-soft: rgba(107, 70, 173, 0.12);
+  --jf-accent-border: rgba(107, 70, 173, 0.28);
+  --jf-accent-on: #ffffff;
+  --jf-sidebar: rgba(245, 240, 252, 0.6);
+  --jf-panel: rgba(253, 251, 255, 0.85);
+  --jf-overlay: rgba(253, 251, 255, 0.99);
+  --jf-media: rgba(240, 233, 250, 0.5);
+  --jf-media-deep: rgba(238, 230, 249, 0.72);
+  --jf-preview-bg: #fdfbff;
+  --jf-video: #f4effa;
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(165, 125, 220, 0.14), transparent 47%), linear-gradient(135deg, rgba(251, 248, 255, 0.97), rgba(240, 233, 250, 0.96));
+  --sw-accent: #6b46ad;
+  --sw-bg: #f8f5fd;
+  --sw-surface: #ffffff;
+  --sw-surface-strong: #ede7f8;
+}
+
+/* 品红（亮） */
+:root[data-accent="magenta"][data-mode="light"] {
+  --ui-accent: #b83a7e;
+  --jf-accent: #a83271;
+  --jf-accent-strong: #7d2554;
+  --jf-accent-soft: rgba(168, 50, 113, 0.11);
+  --jf-accent-border: rgba(168, 50, 113, 0.26);
+  --jf-accent-on: #ffffff;
+  --jf-sidebar: rgba(252, 240, 245, 0.6);
+  --jf-panel: rgba(255, 251, 253, 0.85);
+  --jf-overlay: rgba(255, 251, 253, 0.99);
+  --jf-media: rgba(250, 232, 240, 0.5);
+  --jf-media-deep: rgba(248, 228, 238, 0.72);
+  --jf-preview-bg: #fffbfd;
+  --jf-video: #f8eef3;
+  --jf-frame-bg: radial-gradient(ellipse at 72% -24%, rgba(214, 110, 165, 0.13), transparent 47%), linear-gradient(135deg, rgba(253, 246, 249, 0.97), rgba(247, 231, 239, 0.96));
+  --sw-accent: #a83271;
+  --sw-bg: #fdf6f9;
+  --sw-surface: #ffffff;
+  --sw-surface-strong: #f8e9f0;
+}
+
+.jf-frame {
+  color: var(--jf-fg);
+}
+
+/* AI 回复的 Markdown 排版（窄面板内的紧凑样式） */
+.ai-markdown {
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.ai-markdown > :first-child { margin-top: 0; }
+.ai-markdown > :last-child { margin-bottom: 0; }
+.ai-markdown p { margin: 0 0 6px; }
+.ai-markdown h1, .ai-markdown h2, .ai-markdown h3, .ai-markdown h4, .ai-markdown h5, .ai-markdown h6 {
+  margin: 9px 0 4px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--jf-fg-strong);
+}
+.ai-markdown h1 { font-size: 14px; }
+.ai-markdown h2 { font-size: 13px; }
+.ai-markdown h3 { font-size: 12px; }
+.ai-markdown h4, .ai-markdown h5, .ai-markdown h6 { font-size: 11px; }
+.ai-markdown ul, .ai-markdown ol { margin: 0 0 6px; padding-left: 15px; }
+.ai-markdown li { margin: 1px 0; }
+.ai-markdown li > p { margin: 0; }
+.ai-markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--jf-surface-2);
+  font-family: Consolas, "Cascadia Code", monospace;
+  font-size: 10px;
+}
+.ai-markdown pre {
+  margin: 0 0 6px;
+  padding: 8px;
+  border: 1px solid var(--jf-border);
+  border-radius: 6px;
+  background: var(--jf-surface-1);
+  overflow-x: auto;
+}
+.ai-markdown pre code { padding: 0; background: transparent; font-size: 10px; line-height: 15px; }
+.ai-markdown a { color: var(--jf-accent); text-decoration: underline; }
+.ai-markdown blockquote {
+  margin: 0 0 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--jf-border-strong);
+  color: var(--jf-fg-muted);
+}
+.ai-markdown .ai-table-scroll {
+  margin: 0 0 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.ai-markdown table { margin: 0; border-collapse: collapse; font-size: 10px; width: max-content; min-width: 100%; }
+.ai-markdown th, .ai-markdown td { padding: 3px 7px; border: 1px solid var(--jf-border); text-align: left; white-space: nowrap; }
+.ai-markdown th { background: var(--jf-surface-1); font-weight: 600; color: var(--jf-fg-strong); }
+.ai-markdown hr { margin: 8px 0; border: 0; border-top: 1px solid var(--jf-border); }
+.ai-markdown strong { font-weight: 600; color: var(--jf-fg-strong); }
+
+/* HeroUI 控件（滑杆、开关、主按钮、焦点环）的强调色：
+   HeroUI 默认假设「饱和底色 + 白色前景」，而页面上的 --jf-accent 是偏柔和的文字色，
+   直接复用会出现"淡色填充 + 深色圆点"。这里用单独的 --ui-accent 提供饱和色。 */
+:root {
+  --accent: var(--ui-accent);
+  --accent-hover: var(--ui-accent);
+  --accent-foreground: #ffffff;
+}
+/* 统一滚动条：细、圆角、无箭头按钮，悬停加深（Chromium 专用伪元素） */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--jf-scroll-thumb);
+  background-clip: content-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--jf-scroll-thumb-hover);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 去掉上下 / 左右箭头按钮 */
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 独立设置窗口 token：定义在 :root，portal 弹出层（Tooltip 等）才能取到 */
+:root {
+  --sw-bg: #14161b;
+  --sw-surface: #191c22;
+  --sw-surface-strong: #22262e;
+  --sw-overlay: rgba(25, 28, 34, 0.55);
+  --sw-border: rgba(255, 255, 255, 0.07);
+  --sw-text: #e7ecf5;
+  --sw-text-muted: rgba(178, 190, 210, 0.55);
+  --sw-accent: #a9c6ff;
+  --sw-accent-soft: rgba(141, 169, 232, 0.16);
+}
+
+:root[data-mode="light"] {
+  --sw-bg: #f4f6fa;
+  --sw-surface: #ffffff;
+  --sw-surface-strong: #e9edf4;
+  --sw-overlay: rgba(255, 255, 255, 0.6);
+  --sw-border: rgba(32, 45, 66, 0.11);
+  --sw-text: #22303f;
+  --sw-text-muted: rgba(52, 67, 91, 0.55);
+  --sw-accent: #3f5c92;
+  --sw-accent-soft: rgba(79, 111, 168, 0.13);
+}
+
+.jf-settings-window {
+  color-scheme: dark;
+}
+
+:root[data-mode="light"] .jf-settings-window {
+  color-scheme: light;
+}
+
+@utility app-drag-region {
+  -webkit-app-region: drag;
+}
+
+@utility no-drag-region {
+  -webkit-app-region: no-drag;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-preview-enter,
+  .animate-preview-exit,
+  .animate-context-menu-enter {
+    animation-duration: 1ms;
+  }
+}

@@ -1,0 +1,254 @@
+import { randomUUID } from "node:crypto";
+import { ipcMain, type WebContents } from "electron";
+import { aiStatusOf, getConfig } from "../config/store";
+import { AI_TOOL_DEFINITIONS, executeTool, planApprovals, type ToolCallRequest } from "./tools";
+
+interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+const MAX_MESSAGES = 60;
+const MAX_TOTAL_CHARS = 60000;
+const REQUEST_TIMEOUT_MS = 120000;
+const MAX_TOOL_STEPS = 8;
+const APPROVAL_TIMEOUT_MS = 180000;
+
+/** 待用户批准的删除请求 */
+const pendingApprovals = new Map<string, (allowed: boolean) => void>();
+
+function normalizeMessages(value: unknown): ChatMessage[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error("消息为空");
+  if (value.length > MAX_MESSAGES) throw new Error(`对话过长（最多 ${MAX_MESSAGES} 条）`);
+  const messages: ChatMessage[] = [];
+  let totalChars = 0;
+  for (const item of value) {
+    if (typeof item !== "object" || item === null) throw new Error("消息格式无效");
+    const raw = item as Record<string, unknown>;
+    const role = raw.role;
+    if (role !== "system" && role !== "user" && role !== "assistant") throw new Error("消息角色无效");
+    if (typeof raw.content !== "string") throw new Error("消息内容无效");
+    totalChars += raw.content.length;
+    messages.push({ role, content: raw.content });
+  }
+  if (totalChars > MAX_TOTAL_CHARS) throw new Error("对话内容过长，请清空后重新开始");
+  return messages;
+}
+
+function buildEndpoint(baseUrl: string) {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  return trimmed.endsWith("/chat/completions") ? trimmed : `${trimmed}/chat/completions`;
+}
+
+/** 动态系统提示词：每次请求都带上真实的工作区与当前目录 */
+function buildSystemPrompt(config: {
+  workspaces: { name: string; path: string }[];
+  activePath: string;
+}) {
+  const { workspaces, activePath } = config;
+  const lines: string[] = [
+    "你是 JallFinder（本地素材浏览器）的内置助手，可以直接操作本机文件。",
+    "你可以调用工具查看、创建、移动、删除文件；但所有路径必须位于下面列出的已添加工作区内，工作区以外的磁盘不可访问。",
+    "",
+  ];
+
+  if (workspaces.length === 0) {
+    lines.push("当前没有任何工作区。请提示用户先在左侧栏点击 + 添加工作区，再继续操作。");
+  } else {
+    lines.push("已添加的工作区（这是唯一允许访问的范围）：");
+    for (const workspace of workspaces) lines.push(`- ${workspace.name}: ${workspace.path}`);
+    if (activePath) lines.push(`\n用户当前打开的目录：${activePath}`);
+  }
+
+  lines.push(
+    "",
+    `今天日期：${new Date().toISOString().slice(0, 10)}`,
+    "",
+    "规则：",
+    "1. 需要了解文件时：找具体文件用 search_files，看整体结构用 directory_tree，看单层用 list_directory；不要凭猜测写出路径。",
+    "2. 只能使用上面列出的真实路径；禁止猜测、编造工作区外的路径（例如根目录 C:\\ 或 D:\\）。",
+    "3. 如果用户没说清楚位置，默认使用「当前打开的目录」，没有则使用第一个工作区。",
+    "4. 删除文件时优先用 trash_entries（进回收站可恢复），只有用户明确要求永久删除才用 delete_entries；两者都会请求用户确认。",
+    "5. 修改已有文件优先用 edit_file（精确替换），只在新建文件或需要整篇重写时用 write_file（覆盖会请求确认）。",
+    "6. 用户提到标签时，先用 list_tags 看现有标签；没有就先 create_tag（颜色用名称或 #rrggbb），再用 tag_files 打上。",
+    "7. 影视素材相关：查时长/分辨率/帧率/编码用 media_info；交接备份校验用 checksum；找序列帧用 find_sequences；统计素材卡体积用 disk_usage。",
+    "8. 用简体中文回答，简洁平实；提到文件时使用完整绝对路径。",
+  );
+
+  return lines.join("\n");
+}
+
+/** 工具调用过程的可见事件（渲染层在对话里展示） */
+function emitToolEvent(sender: WebContents, payload: Record<string, unknown>) {
+  if (!sender.isDestroyed()) sender.send("ai:tool-event", payload);
+}
+
+/** 从参数里挑一个用于展示的目标摘要 */
+function summarizeTarget(args: Record<string, unknown>): string {
+  const single = args.path ?? args.source ?? args.destination;
+  if (typeof single === "string" && single) return single;
+  if (Array.isArray(args.paths)) return `${args.paths.length} 项`;
+  return "";
+}
+
+/** 向渲染层申请破坏性操作批准；超时或窗口已销毁视为拒绝 */
+function requestApproval(sender: WebContents, plan: { actionLabel: string; paths: string[] }): Promise<boolean> {
+  if (sender.isDestroyed()) return Promise.resolve(false);
+  const id = randomUUID();
+  return new Promise<boolean>((resolve) => {
+    const finish = (allowed: boolean) => {
+      pendingApprovals.delete(id);
+      resolve(allowed);
+    };
+    pendingApprovals.set(id, finish);
+    sender.send("ai:approval-request", { id, paths: plan.paths, actionLabel: plan.actionLabel });
+    setTimeout(() => {
+      if (pendingApprovals.has(id)) finish(false);
+    }, APPROVAL_TIMEOUT_MS);
+  });
+}
+
+interface ApiChoiceMessage {
+  role?: string;
+  content?: unknown;
+  tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[];
+}
+
+async function callChatApi(ai: { apiKey: string; baseUrl: string; model: string }, messages: unknown[], reasoningEffort: string | null) {
+  const body: Record<string, unknown> = {
+    model: ai.model,
+    messages,
+    tools: AI_TOOL_DEFINITIONS,
+    tool_choice: "auto",
+    stream: false,
+  };
+  if (reasoningEffort) body.reasoning_effort = reasoningEffort;
+
+  let response: Response;
+  try {
+    response = await fetch(buildEndpoint(ai.baseUrl), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ai.apiKey}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (cause) {
+    const name = (cause as Error)?.name;
+    if (name === "TimeoutError" || name === "AbortError") throw new Error("请求超时，请稍后重试");
+    throw new Error(`无法连接到 ${ai.baseUrl}，请检查 Base URL 与网络`);
+  }
+
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const text = await response.text();
+      try {
+        const parsed = JSON.parse(text) as { error?: { message?: string }; message?: string };
+        detail = parsed.error?.message ?? parsed.message ?? text;
+      } catch {
+        detail = text;
+      }
+    } catch {
+      // 读取失败只保留状态码
+    }
+    const hint = response.status === 401 ? "API Key 无效或已过期" : response.status === 404 ? "Base URL 或模型名称不正确" : "请求失败";
+    throw new Error(`${hint}（HTTP ${response.status}）${detail ? `：${detail.slice(0, 300)}` : ""}`);
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("服务端返回的内容不是有效 JSON");
+  }
+  const message = (data as { choices?: { message?: ApiChoiceMessage }[] })?.choices?.[0]?.message;
+  if (!message) throw new Error("模型没有返回内容");
+  return message;
+}
+
+export function registerAiIpc() {
+  ipcMain.handle("ai:status", async () => aiStatusOf(await getConfig()));
+
+  ipcMain.handle("ai:approval-response", (_event, idValue: unknown, allowedValue: unknown) => {
+    const id = String(idValue ?? "");
+    const finish = pendingApprovals.get(id);
+    if (finish) finish(Boolean(allowedValue));
+  });
+
+  ipcMain.handle("ai:chat", async (event, messagesValue: unknown, levelValue: unknown) => {
+    const config = await getConfig();
+    const { ai } = config;
+    if (!ai.baseUrl) throw new Error("尚未配置 Base URL，请在「设置 → AI」中填写");
+    if (!ai.apiKey) throw new Error("尚未配置 API Key，请在「设置 → AI」中填写");
+    if (!ai.model) throw new Error("尚未配置模型名称，请在「设置 → AI」中填写");
+
+    const seed = normalizeMessages(messagesValue);
+    const conversation: Record<string, unknown>[] = [
+      { role: "system", content: buildSystemPrompt(config) },
+      ...seed.map((message) => ({ ...message })),
+    ];
+
+    // 推理档位 → reasoning_effort
+    let reasoningEffort: string | null = null;
+    if (ai.reasoning.enabled && typeof levelValue === "string") {
+      const row = ai.reasoning.levels.find((item) => item.level === levelValue);
+      if (row && row.value) reasoningEffort = row.value;
+    }
+
+    const sender = event.sender;
+    const workspaces = config.workspaces;
+
+    for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
+      const message = await callChatApi(ai, conversation, reasoningEffort);
+      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+
+      if (toolCalls.length === 0) {
+        const content = message.content;
+        if (typeof content !== "string" || content.trim() === "") throw new Error("模型没有返回内容");
+        return content;
+      }
+
+      // 保留 assistant 的 tool_calls 消息，后续 tool 结果以此配对
+      conversation.push({
+        role: "assistant",
+        content: typeof message.content === "string" ? message.content : "",
+        tool_calls: toolCalls,
+      });
+
+      const parsed: ToolCallRequest[] = toolCalls.map((call, index) => {
+        const rawArgs = call.function?.arguments;
+        let args: Record<string, unknown> = {};
+        try {
+          args = typeof rawArgs === "string" && rawArgs.trim() ? JSON.parse(rawArgs) as Record<string, unknown> : {};
+        } catch {
+          args = {};
+        }
+        return { id: String(call.id ?? `call_${step}_${index}`), name: String(call.function?.name ?? ""), arguments: args };
+      });
+
+      // 破坏性操作（删除 / 回收站 / 覆盖）批量合并为一次批准
+      const approvalPlan = await planApprovals(parsed, workspaces);
+      const approved = approvalPlan ? await requestApproval(sender, approvalPlan) : false;
+
+      for (const call of parsed) {
+        emitToolEvent(sender, { id: call.id, name: call.name, phase: "start", target: summarizeTarget(call.arguments) });
+        const result = await executeTool(call, workspaces, { deleteApproved: approved, defaultRoot: config.activePath });
+        emitToolEvent(sender, {
+          id: call.id,
+          name: call.name,
+          phase: "end",
+          target: summarizeTarget(call.arguments),
+          ok: result.ok,
+          error: result.error ?? "",
+        });
+        conversation.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: JSON.stringify(result.ok ? { ok: true, result: result.data } : { ok: false, error: result.error }),
+        });
+      }
+    }
+
+    throw new Error("工具调用次数过多，已中止本次请求");
+  });
+}

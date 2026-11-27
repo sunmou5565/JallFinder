@@ -1,0 +1,161 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+
+interface AppSettingsShape {
+  searchMode: "wildcard" | "regex" | "advanced";
+  mode: "system" | "dark" | "light";
+  accent: "default" | "midnight" | "forest" | "amber" | "violet" | "magenta";
+  windowOpacity: number;
+}
+
+interface TextPreviewResult {
+  content: string;
+  truncated: boolean;
+  totalBytes: number;
+}
+
+interface WorkspaceSearchResult {
+  entries: WorkspaceEntry[];
+  truncated: boolean;
+}
+
+contextBridge.exposeInMainWorld("workspaceApi", {
+  getConfig: (): Promise<AppConfigShape> => ipcRenderer.invoke("config:get"),
+  setConfig: (patch: unknown): Promise<AppConfigShape> => ipcRenderer.invoke("config:set", patch),
+  loadTags: (workspaceRoot: string): Promise<TagsShape> => ipcRenderer.invoke("tags:load", workspaceRoot),
+  saveTags: (workspaceRoot: string, tags: unknown): Promise<TagsShape> => ipcRenderer.invoke("tags:save", workspaceRoot, tags),
+  aiStatus: (): Promise<AiStatusShape> => ipcRenderer.invoke("ai:status"),
+  chatWithAi: (messages: ChatMessageShape[], reasoningLevel?: string): Promise<string> =>
+    ipcRenderer.invoke("ai:chat", messages, reasoningLevel),
+  respondApproval: (id: string, allowed: boolean): Promise<void> =>
+    ipcRenderer.invoke("ai:approval-response", id, allowed),
+  onApprovalRequest: (listener: (request: ApprovalRequestShape) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, value: ApprovalRequestShape) => listener(value);
+    ipcRenderer.on("ai:approval-request", handler);
+    return () => { ipcRenderer.removeListener("ai:approval-request", handler); };
+  },
+  onToolEvent: (listener: (event: ToolEventShape) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, value: ToolEventShape) => listener(value);
+    ipcRenderer.on("ai:tool-event", handler);
+    return () => { ipcRenderer.removeListener("ai:tool-event", handler); };
+  },
+  onAiChanged: (listener: (status: AiStatusShape) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, value: AiStatusShape) => listener(value);
+    ipcRenderer.on("ai:changed", handler);
+    return () => { ipcRenderer.removeListener("ai:changed", handler); };
+  },
+  pickWorkspace: (): Promise<string | null> => ipcRenderer.invoke("workspace:pick"),
+  readDirectory: (directoryPath: string): Promise<WorkspaceEntry[]> =>
+    ipcRenderer.invoke("workspace:read-directory", directoryPath),
+  searchWorkspace: (rootPath: string, query: string, mode: "wildcard" | "regex" | "advanced"): Promise<WorkspaceSearchResult> =>
+    ipcRenderer.invoke("workspace:search", rootPath, query, mode),
+  getThumbnail: (filePath: string): Promise<string | null> =>
+    ipcRenderer.invoke("workspace:get-thumbnail", filePath),
+  readTextFile: (filePath: string): Promise<TextPreviewResult> =>
+    ipcRenderer.invoke("workspace:read-text-file", filePath),
+  getMediaUrl: (filePath: string): Promise<string> =>
+    ipcRenderer.invoke("workspace:get-media-url", filePath),
+  mediaInfo: (filePath: string): Promise<MediaInfoShape | null> =>
+    ipcRenderer.invoke("workspace:media-info", filePath),
+  readDocxFile: (filePath: string): Promise<Uint8Array> =>
+    ipcRenderer.invoke("workspace:read-docx", filePath),
+  openDefault: (filePath: string): Promise<{ ok: boolean; message?: string }> =>
+    ipcRenderer.invoke("workspace:open-default", filePath),
+  openWith: (filePath: string): Promise<void> => ipcRenderer.invoke("workspace:open-with", filePath),
+  reveal: (filePath: string): Promise<{ ok: boolean; message?: string }> =>
+    ipcRenderer.invoke("workspace:reveal", filePath),
+  trashPath: (filePath: string): Promise<void> => ipcRenderer.invoke("workspace:trash", filePath),
+  trashPaths: (filePaths: string[]): Promise<void> => ipcRenderer.invoke("workspace:trash-many", filePaths),
+  createEntry: (directoryPath: string, name: string, entryKind: "file" | "directory"): Promise<void> =>
+    ipcRenderer.invoke("workspace:create-entry", directoryPath, name, entryKind),
+  renameEntry: (entryPath: string, name: string): Promise<string> =>
+    ipcRenderer.invoke("workspace:rename-entry", entryPath, name),
+  transferEntries: (sourcePaths: string[], targetDirectory: string, operation: "copy" | "cut"): Promise<void> =>
+    ipcRenderer.invoke("workspace:transfer-entries", sourcePaths, targetDirectory, operation),
+  minimize: (): Promise<void> => ipcRenderer.invoke("window:minimize"),
+  toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke("window:toggle-maximize"),
+  close: (): Promise<void> => ipcRenderer.invoke("window:close"),
+  openSettings: (): Promise<void> => ipcRenderer.invoke("settings:open"),
+  onSettingsChanged: (listener: (settings: AppSettingsShape) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, value: AppSettingsShape) => listener(value);
+    ipcRenderer.on("settings:changed", handler);
+    return () => { ipcRenderer.removeListener("settings:changed", handler); };
+  },
+});
+
+interface WorkspaceEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  size: number | null;
+  modifiedAt: string;
+  extension: string;
+  fileId?: string;
+}
+
+interface MediaInfoShape {
+  path: string;
+  name: string;
+  size: number;
+  modifiedAt: string;
+  supported: boolean;
+  note?: string;
+  container?: string;
+  durationSeconds?: number | null;
+  timecode?: string;
+  tracks?: number;
+  video?: { codec: string; codecName: string; width?: number; height?: number; fps?: number } | null;
+  audio?: { codec: string; codecName: string; channels?: number; sampleRate?: number } | null;
+}
+
+interface AppConfigShape {
+  workspaces: { name: string; path: string }[];
+  activePath: string;
+  settings: AppSettingsShape;
+  ai: AiSettingsShape;
+  tags: TagsShape;
+  layout: { outer: Record<string, number>; preview: Record<string, number> };
+}
+
+interface TagsShape {
+  definitions: { id: string; name: string; color: string }[];
+  assignments: Record<string, string[]>;
+}
+
+interface AiSettingsShape {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  reasoning: ReasoningShape;
+}
+
+interface ReasoningShape {
+  enabled: boolean;
+  levels: { level: string; value: string }[];
+  selectedLevel: string;
+}
+
+interface AiStatusShape {
+  configured: boolean;
+  model: string;
+  reasoning: ReasoningShape;
+}
+
+interface ChatMessageShape {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+interface ApprovalRequestShape {
+  id: string;
+  paths: string[];
+  actionLabel: string;
+}
+
+interface ToolEventShape {
+  id: string;
+  name: string;
+  phase: "start" | "end";
+  target: string;
+  ok?: boolean;
+  error?: string;
+}

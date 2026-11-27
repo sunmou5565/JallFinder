@@ -1,0 +1,39 @@
+# ---------- 依赖与构建产物 ----------
+node_modules/
+dist/
+dist-electron/
+*.tsbuildinfo
+.vite/
+
+# ---------- 本地配置（含 API Key，切勿提交） ----------
+config/
+
+# ---------- 工作区数据（标签等用户数据） ----------
+.jallfinder/
+.af/
+
+# ---------- 工具生成的文档索引（heroui agents-md） ----------
+.heroui-docs/
+
+# ---------- 临时产物 ----------
+.shots/
+.tmp/
+# 受限环境（%APPDATA% 不可写）时降级使用的 userData 目录
+.appdata/
+*.log
+.DS_Store
+Thumbs.db
+
+# ---------- 本机示例素材（体积大，不随仓库分发） ----------
+test/视频/
+test/文档/
+test/代码/
+test/*.rar
+test/*.zip
+test/*.mp4
+test/*.mov
+
+# ---------- 编辑器 / 系统 ----------
+.vscode/
+.idea/
+*.swp
