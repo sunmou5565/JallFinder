@@ -18,20 +18,33 @@ export function ContextMenu({
   onAction: (key: Key) => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
-  // 先按鼠标位置渲染一次（隐藏），量到实际尺寸后再夹到可视区内，避免菜单被窗口底边裁掉
+  // 先按鼠标位置渲染（隐藏），量到尺寸后再夹进可视区。
+  // HeroUI 的菜单项比外层晚一拍才撑开，所以用 ResizeObserver 持续校正，而不是只量一次。
   const [placement, setPlacement] = useState({ x: position.x, y: position.y, ready: false });
 
   useLayoutEffect(() => {
     const node = menuRef.current;
     if (!node) return;
-    const rect = node.getBoundingClientRect();
-    const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - rect.width - VIEWPORT_MARGIN);
-    const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - rect.height - VIEWPORT_MARGIN);
-    setPlacement({
-      x: Math.min(Math.max(VIEWPORT_MARGIN, position.x), maxX),
-      y: Math.min(Math.max(VIEWPORT_MARGIN, position.y), maxY),
-      ready: true,
-    });
+
+    const clamp = () => {
+      // offsetWidth/Height 不受入场动画的 scale 影响
+      const width = node.offsetWidth || 176;
+      const height = node.offsetHeight || 0;
+      const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+      const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+      const nextX = Math.min(Math.max(VIEWPORT_MARGIN, position.x), maxX);
+      const nextY = Math.min(Math.max(VIEWPORT_MARGIN, position.y), maxY);
+      setPlacement((current) => (
+        current.ready && current.x === nextX && current.y === nextY
+          ? current
+          : { x: nextX, y: nextY, ready: true }
+      ));
+    };
+
+    clamp();
+    const observer = new ResizeObserver(clamp);
+    observer.observe(node);
+    return () => observer.disconnect();
   }, [position.x, position.y]);
 
   useEffect(() => {
