@@ -353,10 +353,13 @@ export default function App() {
   const selectedEntry = visibleEntries.find((entry) => entry.path === selectedPath) ?? null;
   const panelEntry = selectedEntry && (!selectedEntry.isDirectory || sidePanelMode === "details") ? selectedEntry : null;
   const hasSidePanel = Boolean(panelEntry);
-  const selectedLanguage = panelEntry && !panelEntry.isDirectory
-    ? languageByExtension[panelEntry.extension.toLowerCase()] ?? null
-    : null;
   const mediaPreviewKind = getMediaPreviewKind(panelEntry);
+  // 未知扩展名（.gitattributes / LICENSE / Makefile…）也先当文本试读：主进程按内容嗅探，
+  // 真二进制会返回明确错误，这里不再靠扩展名白名单一刀切。
+  const isTextCandidate = Boolean(panelEntry && !panelEntry.isDirectory && !mediaPreviewKind);
+  const selectedLanguage = isTextCandidate && panelEntry
+    ? languageByExtension[panelEntry.extension.toLowerCase()] ?? "plaintext"
+    : null;
   useEffect(() => {
     if (!panelEntry || !selectedLanguage) {
       setTextPreview(null);

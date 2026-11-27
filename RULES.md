@@ -157,6 +157,7 @@ node ~/.dsh/skills/heroui-react/scripts/get_docs.mjs /docs/react/getting-started
   - 字幕与剪辑清单（srt / ass / vtt / edl / fcpxml / otio）可直接文本预览
 - 递归搜索：三种模式（设置切换）——`*`/`?` 通配、正则、**高级搜索**（字段过滤表达式；字段 name/type/path/tag/size/modified/dir，比较 == != > >= < <= contains matches，组合 && || ! 与括号；**name/type/path/tag 的值必须用单引号或双引号括起来**，如 `type=='png'`、`tag=='重要'`；size 带 KB/MB/GB 单位，modified 支持日期与 7d/24h 相对时间；matches 支持正则字面量 `/…/flags`）。250ms 防抖，限额 500 结果 / 25000 目录；语法帮助在设置窗「搜索模式」旁的问号悬浮提示中
 - 预览：文本/代码（Monaco 只读，2MB 上限）、图片（缩放+拖动，缩略图 8MB 上限）、视频/音频（倍速）、PDF（翻页/缩放/适合宽度）、DOCX（mammoth→iframe）、HTML/SVG/MD 渲染/源码切换（iframe sandbox + DOMPurify + CSP `default-src 'none'`）
+- **文本预览不靠扩展名白名单**：`workspace:read-text-file` 读前 64KB 按内容嗅探（`electron/workspace/textSniff.ts`）——含 NUL 或控制字符占比 >2% 判为二进制，其余按文本返回。因此 `.gitattributes`、`LICENSE`、`Makefile` 这类没有扩展名的文件也能直接预览；GBK 文本不会被误判（不强制 UTF-8）。渲染层对「非媒体文件」一律先按文本尝试，语言取 `languageByExtension` 或 `plaintext`
 - 详细信息面板、**外观（明暗模式 × 颜色主题两个独立维度）**、Acrylic 半透明窗体、窗体透明度（50%–100%，即时生效）、状态栏
 - **外观系统 = 明暗模式 × 颜色主题**（两个正交维度，配置字段 `settings.mode` / `settings.accent`）：
   - `mode`: system / dark / light → 写到 `<html data-mode>`；
@@ -195,6 +196,7 @@ node ~/.dsh/skills/heroui-react/scripts/get_docs.mjs /docs/react/getting-started
 
 - **文件网格的高度必须显式 `h-full`，不能只写 `flex-1`**：父级是 react-resizable-panels 的 `Panel`（普通块级 div，不是 flex 容器），`flex-1` 不生效，网格会按内容撑高——超过一屏的卡片被裁掉且**无法滚动**（本轮踩过：24 个文件时网格下沿到 1316px，窗口只有 901px）。判据：`grid.scrollHeight === grid.clientHeight` 且 `getBoundingClientRect().bottom > innerHeight`。
 - 缩略图：整页共用一个 `IntersectionObserver`（按元素登记回调），并用有上限（160）的 Map 缓存 dataURL；不要每个卡片各自 new 一个 observer。
+- **右键菜单要夹在视口内**：`ContextMenu` 先按鼠标位置渲染（`visibility: hidden`），`useLayoutEffect` 里量尺寸后把 `left/top` 收敛到 `[8, innerWidth/Height - 尺寸 - 8]`，再显示；菜单比视口还高时 `max-height: calc(100vh - 16px)` + 内部滚动。否则靠近窗口底边右键，菜单会被直接裁掉（用户报过）。
 
 ### 打开所在目录 / 资源管理器（避免重复踩坑）
 

@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "npm run build:electron && npm run typecheck && vite build",
     "start": "node scripts/launch-electron.mjs",
-    "test": "node test/searchFilter.test.cjs && node test/aiTools.test.cjs && node test/mediaTools.test.cjs"
+    "test": "node test/searchFilter.test.cjs && node test/textSniff.test.cjs && node test/aiTools.test.cjs && node test/mediaTools.test.cjs"
   },
   "dependencies": {
     "@heroui/react": "^3.2.8",

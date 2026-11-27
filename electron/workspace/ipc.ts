@@ -7,6 +7,7 @@ import { dialog, ipcMain, protocol, shell } from "electron";
 import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
 import { compileAdvancedFilter } from "./searchFilter";
+import { looksLikeText } from "./textSniff";
 import { probeMediaFile } from "../media/probe";
 import { reconcileWorkspaceTags, createTagResolver } from "../tags/ipc";
 
@@ -101,17 +102,6 @@ export function registerWorkspaceMediaProtocol() {
     }
   });
 }
-
-const textPreviewExtensions = new Set([
-  ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx",
-  ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx",
-  ".json", ".jsonc", ".txt", ".log", ".md", ".markdown", ".html", ".htm",
-  ".css", ".scss", ".less", ".xml", ".svg", ".py", ".java", ".cs",
-  ".go", ".rs", ".sql", ".yaml", ".yml", ".sh", ".bash", ".ps1",
-  ".bat", ".cmd", ".php", ".rb", ".lua", ".ini", ".conf", ".toml", ".env",
-  // 字幕 / 剪辑清单：影视项目里常要直接看文本
-  ".srt", ".ass", ".ssa", ".vtt", ".cue", ".edl", ".fcpxml", ".otio",
-]);
 
 function requirePath(value: unknown, label = "路径") {
   if (typeof value !== "string" || value.trim().length === 0) throw new Error(`无效的${label}`);
@@ -372,8 +362,6 @@ export function registerWorkspaceIpc() {
 
   ipcMain.handle("workspace:read-text-file", async (_event, filePath: unknown) => {
     const resolvedPath = requirePath(filePath, "文件路径");
-    const isGitIgnoreFile = path.basename(resolvedPath).toLowerCase() === ".gitignore";
-    if (!isGitIgnoreFile && !textPreviewExtensions.has(path.extname(resolvedPath).toLowerCase())) throw new Error("暂不支持预览此文件类型");
     const stats = await fs.stat(resolvedPath);
     if (!stats.isFile()) throw new Error("只能预览文件");
 
@@ -394,7 +382,9 @@ export function registerWorkspaceIpc() {
       await handle.close();
     }
 
-    if (contentBuffer.includes(0)) throw new Error("此文件不是可预览的 UTF-8 文本");
+    // 不看扩展名：按内容嗅探，没有扩展名的 .gitattributes / LICENSE / Makefile 也能预览
+    const sample = contentBuffer.subarray(0, Math.min(contentBuffer.length, 64 * 1024));
+    if (!looksLikeText(sample)) throw new Error("这不是文本文件，无法按文本预览");
     return {
       content: contentBuffer.toString("utf8"),
       truncated: stats.size > maxBytes,
