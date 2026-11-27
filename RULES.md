@@ -1,4 +1,4 @@
-# JallFinder — Agent 开发手册
+﻿# JallFinder — Agent 开发手册
 
 > 本文件是 JallFinder 项目的 Agent 事实库与设计契约。**改任何代码前先读本文档 + [DESIGN_RULES.md](./DESIGN_RULES.md)**。
 > 本文档中的「设计原则」为硬性约束；「路线图」为已知待办，非原则。
@@ -228,3 +228,5 @@ npm start          # 运行已构建产物
 排查时别把这些当成应用 bug：单实例锁失败、`Gpu Cache Creation failed: 拒绝访问`、`explorer.exe` 起不来，都是低完整性环境的副作用。
 
 **HMR 失效排查**：Agent 编辑工具走原子写（临时文件 + rename），本机 Vite watcher 偶发 EBUSY 漏掉最终事件，模块缓存会停在中间版本（表现为"代码改了但界面没变"）。排查：`Invoke-WebRequest http://127.0.0.1:5173/src/app/App.tsx` 检查下发内容是否含新逻辑；确认缓存陈旧则重启 Vite 再重启窗口。
+
+- **便携版 exe 必须放在工作区外运行（本机沙箱）**：工作区内的可执行文件会被降为低完整性令牌，而 NSIS 自解压需要往 `%TEMP%` 写文件（那是中等完整性的目录）——结果是双击后**毫无反应、连解压目录都不创建**。同样的文件放到桌面就能正常启动。另外主进程已做降级：userData 不可写时改用 `%TEMP%\JallFinder-data` 并关闭 Chromium 沙箱。

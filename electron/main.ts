@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { app, BrowserWindow, ipcMain, protocol, screen, type Rectangle } from "electron";
 import { getConfig, registerConfigIpc, updateConfig } from "./config/store";
@@ -8,34 +9,43 @@ import { registerWorkspaceIpc, registerWorkspaceMediaProtocol } from "./workspac
 import { openSettingsWindow } from "./windows/settings";
 
 /**
- * 受限环境（低完整性 / 无写权限，例如在沙箱里跑 dev）下的自救：
+ * 受限环境（低完整性 / 无写权限）下的自救：
  * 1. %APPDATA% 不可写时 Chromium 的单实例锁文件建不出来，进程直接崩（0x80000003）；
  * 2. 同样的环境里 Chromium 沙箱通常也初始化不了。
- * 探测到不可写就把 userData 落到应用目录，并关掉沙箱，让窗口正常起来。
+ * 探测到不可写就换一个可写的 userData（打包后 app 目录在 asar 里只读，改用系统临时目录），
+ * 并关掉 Chromium 沙箱，让窗口正常起来。
  */
 function configureRestrictedEnvironment() {
-  const probe = () => {
-    const dir = app.getPath("userData");
+  const probe = (dir: string) => {
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, ".write-probe");
     fs.writeFileSync(file, "ok");
     fs.unlinkSync(file);
   };
   try {
-    probe();
+    probe(app.getPath("userData"));
     return;
   } catch {
     // 继续走降级逻辑
   }
-  try {
-    const fallback = path.join(app.getAppPath(), ".appdata");
-    fs.mkdirSync(fallback, { recursive: true });
-    app.setPath("userData", fallback);
-    probe();
-    app.commandLine.appendSwitch("no-sandbox");
-    console.warn("[main] userData 目录不可写，已回退到应用目录并关闭 Chromium 沙箱");
-  } catch {
-    // 降级失败就按默认路径继续
+
+  const candidates = [
+    // 便携版 / 开发态：应用目录可写时优先放这里
+    path.join(app.getAppPath(), ".appdata"),
+    // 打包后 app 目录在 asar 内不可写；临时目录在低完整性令牌下也可写
+    path.join(os.tmpdir(), "JallFinder-data"),
+  ];
+
+  for (const fallback of candidates) {
+    try {
+      probe(fallback);
+      app.setPath("userData", fallback);
+      app.commandLine.appendSwitch("no-sandbox");
+      console.warn("[main] userData 默认目录不可写，已改用", fallback, "并关闭 Chromium 沙箱");
+      return;
+    } catch {
+      // 试下一个候选
+    }
   }
 }
 
