@@ -1011,6 +1011,7 @@ export default function App() {
           workspaces={workspaces}
           activePath={activePath}
           selectedPath={selectedPath}
+          selectedEntries={selectedVisibleEntries}
           treeVersion={treeVersion}
           isAdding={isAdding}
           onAddWorkspace={() => void addWorkspace()}

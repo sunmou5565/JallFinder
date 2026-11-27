@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "npm run build:electron && npm run typecheck && vite build",
     "start": "node scripts/launch-electron.mjs",
-    "test": "node test/searchFilter.test.cjs && node test/textSniff.test.cjs && node test/aiTools.test.cjs && node test/mediaTools.test.cjs",
+    "test": "node test/searchFilter.test.cjs && node test/textSniff.test.cjs && node test/documentText.test.cjs && node test/aiTools.test.cjs && node test/aiChat.test.cjs && node test/mediaTools.test.cjs",
     "dist": "npm run build && electron-builder --win portable --x64"
   },
   "dependencies": {
@@ -60,6 +60,16 @@
       "dist-electron/**/*",
       "package.json",
       "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/pdfjs-dist/legacy/build",
+        "to": "pdfjs",
+        "filter": [
+          "pdf.mjs",
+          "pdf.worker.mjs"
+        ]
+      }
     ],
     "asar": true,
     "win": {

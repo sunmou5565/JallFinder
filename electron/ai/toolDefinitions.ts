@@ -18,10 +18,24 @@ export const AI_TOOL_DEFINITIONS = [
     type: "function" as const,
     function: {
       name: "read_file",
-      description: "读取文本文件内容。路径必须在已添加的工作区内。超大文件会被截断。",
+      description:
+        "读取文件的正文。文本文件直接返回原文；PDF、Word(.docx)、Excel(.xlsx)、PowerPoint(.pptx)、RTF 会自动提取文字（PDF 最多前 40 页，单次约 3 万字符）。图片请用 view_image。路径必须在已添加的工作区内。",
       parameters: {
         type: "object",
         properties: { path: { type: "string", description: "文件的绝对路径" } },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "view_image",
+      description:
+        "查看图片内容（PNG / JPEG / WebP / GIF / BMP，单张不超过 8 MB）。图片会直接以图像形式提供给你，用来判断画面、海报、截图、分镜、字幕样张等。路径必须在已添加的工作区内。",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string", description: "图片文件的绝对路径" } },
         required: ["path"],
       },
     },

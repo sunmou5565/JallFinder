@@ -1,4 +1,4 @@
-﻿# JallFinder — Agent 开发手册
+# JallFinder — Agent 开发手册
 
 > 本文件是 JallFinder 项目的 Agent 事实库与设计契约。**改任何代码前先读本文档 + [DESIGN_RULES.md](./DESIGN_RULES.md)**。
 > 本文档中的「设计原则」为硬性约束；「路线图」为已知待办，非原则。
@@ -54,7 +54,7 @@ JallFinder 是一个 **Electron + React 19 + TypeScript + HeroUI 3 + Tailwind CS
 | 文本/代码预览 | `src/features/preview/PreviewPanel.tsx`、`CodeEditor.tsx`、`monacoSetup.ts` |
 | 媒体预览 | `src/features/preview/MediaPreviewPanel.tsx`、`mediaTypes.ts`、`renderedDocument.ts` |
 | 设置窗口（独立进程入口） | `settings.html`、`src/settings/main.tsx`、`src/features/settings/SettingsWindow.tsx`、`electron/windows/settings.ts`、`electron/preload-settings.ts` |
-| AI 对话面板 | `src/features/ai/AiChatPanel.tsx`（左侧面板 AI 视图）、`MarkdownMessage.tsx`（marked + DOMPurify 渲染回复）、`ApprovalDialog.tsx`（破坏性操作审批）；主进程 `electron/ai/{ipc,toolDefinitions,tools,mediaProbe}.ts`；回归测试 `node test/{aiTools,mediaTools}.test.cjs` |
+| AI 对话面板 | `src/features/ai/AiChatPanel.tsx`（左侧面板 AI 视图、附图与缩略图）、`MarkdownMessage.tsx`（marked + DOMPurify 渲染回复）、`ApprovalDialog.tsx`（破坏性操作审批）；主进程 `electron/ai/{ipc,toolDefinitions,tools,vision,documents,zip,pdfText,mediaProbe}.ts`；回归测试 `node test/{aiTools,aiChat,documentText,mediaTools}.test.cjs` |
 | 操作弹窗 | `src/features/dialogs/ActionDialog.tsx`（**待迁移，见 §6**） |
 | 右键菜单 | `src/shared/components/ContextMenu.tsx`（HeroUI Menu 外壳） |
 | 共享类型/常量/存储 | `src/shared/{types,constants,paths,storage,format}.ts` |
@@ -168,7 +168,9 @@ node ~/.dsh/skills/heroui-react/scripts/get_docs.mjs /docs/react/getting-started
 - **标签**：右键文件 → 标签…，可打标签、改颜色（8 色循环）、新建/删除；文件卡片显示彩色胶囊。数据存工作区 `.jallfinder/tags.yaml`，以文件 ID（`dev:ino`，NTFS 文件 ID）为键，**重命名/移动后标签跟随**；`WorkspaceEntry.fileId` 由主进程 `fs.stat(..., { bigint: true })` 提供
 - **左侧面板双视图**：顶部标签切换「工作区」（Accordion 目录树）与「AI」（对话面板）
 - **AI 对话**：回复以 Markdown 渲染（marked + DOMPurify，链接不跳转）；API Key、Base URL、模型名称在设置窗「AI」分类配置，落盘 `config/jallfinder.yaml` 的 `ai:` 段；请求由主进程代理发出，密钥不下发渲染层
-- **AI 工具**（全部用 Node fs 实现，不调用系统命令）：`list_directory`、`read_file`、`file_info`、`media_info`（MP4/MOV 时长/分辨率/帧率/编码，自研解析）、`checksum`（md5/sha1/sha256 流式校验）、`find_sequences`（序列帧分组 + 缺帧统计）、`disk_usage`（目录体积统计）、`create_entry`、`write_file`（覆盖需批准）、`edit_file`（精确替换，要求唯一匹配）、`move_entry`、`copy_entry`、`directory_tree`、`search_files`（高级过滤 + 文件名/内容匹配）、`list_tags`/`create_tag`/`update_tag`/`delete_tag`/`tag_files`、`trash_entries`（回收站，需批准）、`delete_entries`（永久删除，需批准）。**破坏性操作**（永久删除 / 回收站 / 覆盖已有文件）由 `planApprovals()` 合并为一次用户确认。所有路径必须落在已添加的工作区内，且禁止删除工作区根目录。工具循环最多 8 步；系统提示词每次请求动态生成（工作区列表、当前目录、日期、规则）
+- **看图（多模态）**：两条通路都走 OpenAI 兼容的 `image_url` data URL 部件——① 工具 `view_image`（`electron/ai/vision.ts`），工具消息本身只能放文本，所以读完图片后主进程会在工具结果后面补一条带图片的用户消息；② 对话面板「附图」按钮，把文件网格里选中的图片作为 `ChatMessage.attachments`（绝对路径）随用户消息发出，主进程再读盘转 data URL。单张 ≤ 8 MB，单条消息 ≤ 6 张、单次请求 ≤ 10 张；无视觉能力的模型会返回 400，`callChatApi` 会把这类报错翻译成「当前模型不接受图片输入」
+- **文档正文**：`electron/ai/documents.ts` 统一入口，`read_file` 遇到文档自动提取文字，不新增运行时依赖——DOCX/XLSX/PPTX 用自研 ZIP 读取器（`electron/ai/zip.ts`）解包后按 OOXML 抽文本（Word 表格按制表符分列、跳过 `w:delText`；Excel 走 sharedStrings + 单元格引用；PowerPoint 按页序合并 `a:t`），RTF 去控制字（GBK + `\uN` 转义），PDF 交给 pdfjs（`electron/ai/pdfText.ts`，前 40 页 / 3 万字符）。旧版 `.doc/.xls/.ppt` 只提示另存为新格式。**打包注意**：pdfjs 以 `extraResources` 复制到 `resources/pdfjs`（只带 `pdf.mjs` + `pdf.worker.mjs`），主进程按 `process.resourcesPath` → `node_modules` → `cwd` 顺序动态 import，所以别把 pdfjs 挪进 `dependencies`（会把 36 MB 全塞进包）
+- **AI 工具**（全部用 Node fs 实现，不调用系统命令）：`list_directory`、`read_file`（文本 + 文档正文）、`view_image`、`file_info`、`media_info`（MP4/MOV 时长/分辨率/帧率/编码，自研解析）、`checksum`（md5/sha1/sha256 流式校验）、`find_sequences`（序列帧分组 + 缺帧统计）、`disk_usage`（目录体积统计）、`create_entry`、`write_file`（覆盖需批准）、`edit_file`（精确替换，要求唯一匹配）、`move_entry`、`copy_entry`、`directory_tree`、`search_files`（高级过滤 + 文件名/内容匹配）、`list_tags`/`create_tag`/`update_tag`/`delete_tag`/`tag_files`、`trash_entries`（回收站，需批准）、`delete_entries`（永久删除，需批准）。**破坏性操作**（永久删除 / 回收站 / 覆盖已有文件）由 `planApprovals()` 合并为一次用户确认。所有路径必须落在已添加的工作区内，且禁止删除工作区根目录。工具循环最多 8 步；系统提示词每次请求动态生成（工作区列表、当前目录、日期、规则）
 - **推理等级**：设置窗可启用「档位 → API 参数值」映射表（off/minimal/low/medium/high/max，可增删行），对话面板顶部按档位切换，选中档的参数值作为 `reasoning_effort` 发送；值为空则不发送该字段
 
 ## 6. 任务清单 / 技术债（非设计原则，按此顺序执行）
@@ -178,7 +180,7 @@ node ~/.dsh/skills/heroui-react/scripts/get_docs.mjs /docs/react/getting-started
 3. **设置页重构（任务）**：✅ 已完成（2026-11-25）：从 HeroUI Modal 改为独立 Electron 窗口（480×420，`settings.html` 独立入口），扁平化设计——纯色表面、1px 分隔线、无渐变 / 无阴影 / 无模糊，行式布局（标签左 / 控件右），字号 11–13px。主题切换经 `settings:changed` 广播，主窗实时跟随。设置状态仍存 localStorage（待任务 1 迁 YAML）。
 4. **操作弹窗迁移（任务）**：ActionDialog（新建 / 重命名 / 删除确认）迁到非模态子窗口，可复用 `electron/windows/` 的建窗封装。
 5. **构建产物**：✅ 已重建（2026-11-25，`npm run build` 通过）：index.html 标题乱码已修复，mammoth/pdf worker 资源齐全。
-6. **打包分发**：无 electron-builder / 安装包配置，待补充。
+6. **打包分发**：✅ 已完成（2026-11-26）：electron-builder 便携版 `portable` 目标、输出 `release/`、图标 `build/icon.ico`；pdfjs 走 `extraResources`（见「文档正文」）。⚠️ 工作区目录内的 exe 受低完整性限制无法自解压，验证打包产物时把 exe 放到桌面 / `%LOCALAPPDATA%\Temp` 再运行。
 7. **主题 token 化（已完成 2026-11-25）**：废弃「键名当类名」的 `.theme-light` 覆盖方案，改为 `styles.css` 里 `:root` / `:root[data-theme="light"]` 两套 `--jf-*` 变量（约 40 个：fg / fg-strong / fg-muted / fg-faint / border / border-strong / surface-1..3 / hover / sidebar / panel / overlay / media / accent / danger / ok / warn / icon-* / frame-bg）。`ui.ts` 全部 140 个 token、`AssetCard`、选择工具栏、`ActionDialog`、`CodeEditor` 均已改为引用变量，`text-white/` 类硬编码清零。新增 Ui 颜色时**必须走变量**，不要直接写 hex 或 `white/xx`。
 
 ### 主题实现要点（避免重复踩坑）

@@ -108,6 +108,8 @@ export interface AppConfigPatch {
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  /** 随消息一起发给模型看的图片（绝对路径） */
+  attachments?: string[];
 }
 
 /** 单条轨道信息（视频 / 音频） */

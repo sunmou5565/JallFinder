@@ -290,7 +290,7 @@ export function SettingsWindow() {
               </div>
 
               <div>
-                <FieldLabel title="模型名称" hint="model 字段，例如 deepseek-chat" />
+                <FieldLabel title="模型名称" hint="model 字段，例如 deepseek-chat；要让 AI 看图需换成支持视觉的模型（如 gpt-4o、qwen-vl-max）" />
                 <Input
                   aria-label="模型名称"
                   fullWidth

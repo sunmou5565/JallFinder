@@ -1,15 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { ipcMain, type WebContents } from "electron";
 import { aiStatusOf, getConfig } from "../config/store";
-import { AI_TOOL_DEFINITIONS, executeTool, planApprovals, type ToolCallRequest } from "./tools";
+import { AI_TOOL_DEFINITIONS, executeTool, guardPath, planApprovals, type ToolCallRequest } from "./tools";
+import { readImageParts, type ImagePart } from "./vision";
 
 interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  /** 用户消息附带的图片（绝对路径，主进程按需读取并转成图像内容） */
+  attachments?: string[];
 }
 
 const MAX_MESSAGES = 60;
 const MAX_TOTAL_CHARS = 60000;
+const MAX_ATTACHMENTS = 6;
+const MAX_IMAGES_PER_REQUEST = 10;
 const REQUEST_TIMEOUT_MS = 120000;
 const MAX_TOOL_STEPS = 8;
 const APPROVAL_TIMEOUT_MS = 180000;
@@ -29,7 +34,16 @@ function normalizeMessages(value: unknown): ChatMessage[] {
     if (role !== "system" && role !== "user" && role !== "assistant") throw new Error("消息角色无效");
     if (typeof raw.content !== "string") throw new Error("消息内容无效");
     totalChars += raw.content.length;
-    messages.push({ role, content: raw.content });
+    let attachments: string[] | undefined;
+    if (raw.attachments !== undefined) {
+      if (!Array.isArray(raw.attachments)) throw new Error("附件格式无效");
+      const list = raw.attachments
+        .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+        .map((entry) => entry.trim());
+      if (list.length > MAX_ATTACHMENTS) throw new Error(`单条消息最多附带 ${MAX_ATTACHMENTS} 张图片`);
+      if (list.length > 0 && role === "user") attachments = list;
+    }
+    messages.push({ role, content: raw.content, ...(attachments ? { attachments } : {}) });
   }
   if (totalChars > MAX_TOTAL_CHARS) throw new Error("对话内容过长，请清空后重新开始");
   return messages;
@@ -38,6 +52,41 @@ function normalizeMessages(value: unknown): ChatMessage[] {
 function buildEndpoint(baseUrl: string) {
   const trimmed = baseUrl.replace(/\/+$/, "");
   return trimmed.endsWith("/chat/completions") ? trimmed : `${trimmed}/chat/completions`;
+}
+
+/**
+ * 把渲染层的消息转成 API 消息：带附件的用户消息会展开成
+ * [{type:"text"}, {type:"image_url"}...] 的多模态内容。
+ */
+function buildSeedMessages(messages: ChatMessage[], workspaces: { name: string; path: string }[]) {
+  let imageBudget = MAX_IMAGES_PER_REQUEST;
+  return Promise.all(messages.map(async (message): Promise<Record<string, unknown>> => {
+    if (message.role !== "user" || !message.attachments?.length) {
+      return { role: message.role, content: message.content };
+    }
+    const notes: string[] = [];
+    const targets: string[] = [];
+    for (const attachment of message.attachments) {
+      try {
+        targets.push(guardPath(attachment, workspaces, "附件路径"));
+      } catch (cause) {
+        notes.push(`${attachment}：${cause instanceof Error ? cause.message : "路径无效"}`);
+      }
+    }
+    const budgeted = targets.slice(0, Math.max(0, imageBudget));
+    if (budgeted.length < targets.length) notes.push("本轮图片过多，后面的已省略");
+    imageBudget -= budgeted.length;
+    const batch = await readImageParts(budgeted);
+    notes.push(...batch.notes);
+    const base = message.content.trim();
+    if (batch.parts.length === 0) {
+      return { role: "user", content: `${base}\n\n（附件未能添加：${notes.join("；") || "无可用图片"}）` };
+    }
+    const text = [base || "请查看下面的图片。", notes.length > 0 ? `（部分附件未添加：${notes.join("；")}）` : ""]
+      .filter(Boolean)
+      .join("\n\n");
+    return { role: "user", content: [{ type: "text", text }, ...batch.parts] };
+  }));
 }
 
 /** 动态系统提示词：每次请求都带上真实的工作区与当前目录 */
@@ -72,7 +121,8 @@ function buildSystemPrompt(config: {
     "5. 修改已有文件优先用 edit_file（精确替换），只在新建文件或需要整篇重写时用 write_file（覆盖会请求确认）。",
     "6. 用户提到标签时，先用 list_tags 看现有标签；没有就先 create_tag（颜色用名称或 #rrggbb），再用 tag_files 打上。",
     "7. 影视素材相关：查时长/分辨率/帧率/编码用 media_info；交接备份校验用 checksum；找序列帧用 find_sequences；统计素材卡体积用 disk_usage。",
-    "8. 用简体中文回答，简洁平实；提到文件时使用完整绝对路径。",
+    "8. 看图片用 view_image（图片会直接出现在对话里）；PDF / Word / Excel / PowerPoint 的正文用 read_file 提取；用户消息里附带的图片你也能直接看到，不需要再反复确认。旧版 .doc / .xls / .ppt 无法直接读取，提示用户另存为新格式。",
+    "9. 用简体中文回答，简洁平实；提到文件时使用完整绝对路径。",
   );
 
   return lines.join("\n");
@@ -114,6 +164,14 @@ interface ApiChoiceMessage {
   tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[];
 }
 
+/** 本次请求里是否含有图片内容（用于把 400 翻译成「模型不支持看图」） */
+function containsImageParts(messages: unknown[]): boolean {
+  return messages.some((message) => {
+    const content = (message as { content?: unknown } | null)?.content;
+    return Array.isArray(content) && content.some((part) => (part as { type?: unknown } | null)?.type === "image_url");
+  });
+}
+
 async function callChatApi(ai: { apiKey: string; baseUrl: string; model: string }, messages: unknown[], reasoningEffort: string | null) {
   const body: Record<string, unknown> = {
     model: ai.model,
@@ -152,6 +210,9 @@ async function callChatApi(ai: { apiKey: string; baseUrl: string; model: string 
       // 读取失败只保留状态码
     }
     const hint = response.status === 401 ? "API Key 无效或已过期" : response.status === 404 ? "Base URL 或模型名称不正确" : "请求失败";
+    if (containsImageParts(messages)) {
+      throw new Error(`当前模型「${ai.model}」不接受图片输入（HTTP ${response.status}），请在「设置 → AI」换成支持视觉的模型后再试。服务端说明：${detail.slice(0, 200) || "无"}`);
+    }
     throw new Error(`${hint}（HTTP ${response.status}）${detail ? `：${detail.slice(0, 300)}` : ""}`);
   }
 
@@ -183,9 +244,10 @@ export function registerAiIpc() {
     if (!ai.model) throw new Error("尚未配置模型名称，请在「设置 → AI」中填写");
 
     const seed = normalizeMessages(messagesValue);
+    const workspaces = config.workspaces;
     const conversation: Record<string, unknown>[] = [
       { role: "system", content: buildSystemPrompt(config) },
-      ...seed.map((message) => ({ ...message })),
+      ...(await buildSeedMessages(seed, workspaces)),
     ];
 
     // 推理档位 → reasoning_effort
@@ -196,7 +258,6 @@ export function registerAiIpc() {
     }
 
     const sender = event.sender;
-    const workspaces = config.workspaces;
 
     for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
       const message = await callChatApi(ai, conversation, reasoningEffort);
@@ -246,6 +307,17 @@ export function registerAiIpc() {
           tool_call_id: call.id,
           content: JSON.stringify(result.ok ? { ok: true, result: result.data } : { ok: false, error: result.error }),
         });
+        // 图片只能以用户消息的 image_url 部件回传给模型（工具消息仅支持文本）
+        if (result.ok && result.images && result.images.length > 0) {
+          const imageParts: ImagePart[] = result.images;
+          conversation.push({
+            role: "user",
+            content: [
+              { type: "text", text: `上面工具的图片内容（${summarizeTarget(call.arguments)}）：` },
+              ...imageParts,
+            ],
+          });
+        }
       }
     }
 

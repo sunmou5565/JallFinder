@@ -152,6 +152,7 @@ interface AiStatusShape {
 interface ChatMessageShape {
   role: "system" | "user" | "assistant";
   content: string;
+  attachments?: string[];
 }
 
 interface ApprovalRequestShape {

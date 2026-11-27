@@ -21,6 +21,15 @@ export const PROJECT_EXTENSIONS = [
 
 export const SUBTITLE_EXTENSIONS = ["srt", "ass", "ssa", "vtt"] as const;
 
+/** AI 能直接看图的范围（多模态接口只认这几种格式） */
+export const AI_IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif", "bmp"] as const;
+
+const AI_IMAGE_SET = new Set<string>(AI_IMAGE_EXTENSIONS);
+
+export function isAiImageExtension(extension: string) {
+  return AI_IMAGE_SET.has(extension.toLowerCase());
+}
+
 /** 自研解析器能读元数据的容器（其它格式只能靠系统解码取首帧） */
 export const PROBEABLE_EXTENSIONS = new Set(["mp4", "mov", "m4v", "m4a"]);
 

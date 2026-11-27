@@ -5,6 +5,8 @@ import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { shell } from "electron";
 import { probeMediaFile as probeMedia } from "../media/probe";
+import { documentKindOf, extractDocumentText, legacyDocumentHint } from "./documents";
+import { isImageFile, readImagePart, type ImagePart } from "./vision";
 import { compileAdvancedFilter } from "../workspace/searchFilter";
 import { createTagResolver, fileIdKey, findWorkspaceRoot, readWorkspaceTags, relativeKey, saveWorkspaceTags } from "../tags/ipc";
 import {
@@ -46,6 +48,8 @@ export interface ToolExecutionResult {
   ok: boolean;
   data?: unknown;
   error?: string;
+  /** 需要以图像内容回传给模型的数据（view_image 用） */
+  images?: ImagePart[];
 }
 
 const MAX_READ_BYTES = 200 * 1024;
@@ -129,6 +133,15 @@ async function readTextFile(target: string) {
     truncated: text.length > MAX_READ_CHARS,
     content: text.length > MAX_READ_CHARS ? text.slice(0, MAX_READ_CHARS) : text,
   };
+}
+
+/** read_file 的实际入口：文本 / 文档 / 旧版格式 / 图片分流处理 */
+async function readFileContent(target: string) {
+  const legacyHint = legacyDocumentHint(target);
+  if (legacyHint) throw new Error(legacyHint);
+  if (documentKindOf(target)) return extractDocumentText(target);
+  if (isImageFile(target)) throw new Error("这是图片文件，请改用 view_image 查看图片内容");
+  return readTextFile(target);
 }
 
 async function createEntry(target: string, kind: string, content: unknown) {
@@ -716,7 +729,22 @@ export async function executeTool(
       }
       case "read_file": {
         const target = guardPath(args.path, workspaces, "文件路径");
-        return { ok: true, data: await readTextFile(target) };
+        return { ok: true, data: await readFileContent(target) };
+      }
+      case "view_image": {
+        const target = guardPath(args.path, workspaces, "图片路径");
+        if (!isImageFile(target)) throw new Error("只支持图片文件（png / jpg / jpeg / webp / gif / bmp）");
+        const stats = await fs.stat(target);
+        const image = await readImagePart(target);
+        return {
+          ok: true,
+          data: {
+            path: target,
+            bytes: Number(stats.size),
+            note: "图片内容已附加在本条工具结果之后，直接根据图像回答即可",
+          },
+          images: [image],
+        };
       }
       case "search_files": {
         const rawRoot = typeof args.root === "string" && args.root.trim()

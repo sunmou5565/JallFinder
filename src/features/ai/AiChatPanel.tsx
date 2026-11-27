@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, ListBox, Select, Spinner, TextArea } from "@heroui/react";
-import { Check, SendHorizontal, Sparkles, Trash2, Wrench, X } from "lucide-react";
-import type { AiStatus, ChatMessage } from "../../shared/types";
+import { Check, ImagePlus, SendHorizontal, Sparkles, Trash2, Wrench, X } from "lucide-react";
+import type { AiStatus, ChatMessage, WorkspaceEntry } from "../../shared/types";
+import { isAiImageExtension } from "../../shared/media";
+import { leafName } from "../../shared/paths";
 import type { ApprovalRequest, ToolEvent } from "../../vite-env";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { MarkdownMessage } from "./MarkdownMessage";
@@ -12,10 +14,14 @@ const EMPTY_STATUS: AiStatus = {
   reasoning: { enabled: false, levels: [], selectedLevel: "" },
 };
 
+/** 与主进程 MAX_ATTACHMENTS 保持一致 */
+const MAX_ATTACHMENTS = 6;
+
 /** 工具名 → 中文说明 */
 const TOOL_LABELS: Record<string, string> = {
   list_directory: "列出目录",
   read_file: "读取文件",
+  view_image: "查看图片",
   create_entry: "创建",
   move_entry: "移动",
   directory_tree: "查看目录树",
@@ -23,7 +29,7 @@ const TOOL_LABELS: Record<string, string> = {
 };
 
 type ChatEntry =
-  | { kind: "user"; content: string }
+  | { kind: "user"; content: string; attachments?: string[] }
   | { kind: "assistant"; content: string }
   | { kind: "tool"; id: string; name: string; target: string; phase: "start" | "end"; ok?: boolean; error?: string };
 
@@ -33,10 +39,54 @@ function cleanErrorMessage(cause: unknown, fallback: string) {
   return raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, "");
 }
 
-/** 左侧面板 AI 对话：Markdown 回复 + 本地文件工具（删除需审批）。 */
-export function AiChatPanel() {
+/** 附图缩略图：同一路径只取一次 */
+const thumbCache = new Map<string, string | null>();
+
+function AttachmentThumb({ filePath, size = 22 }: { filePath: string; size?: number }) {
+  const [url, setUrl] = useState<string | null | undefined>(thumbCache.get(filePath));
+  useEffect(() => {
+    if (thumbCache.has(filePath)) {
+      setUrl(thumbCache.get(filePath));
+      return;
+    }
+    let cancelled = false;
+    void window.workspaceApi.getThumbnail(filePath)
+      .then((value) => {
+        thumbCache.set(filePath, value);
+        if (!cancelled) setUrl(value);
+      })
+      .catch(() => {
+        thumbCache.set(filePath, null);
+        if (!cancelled) setUrl(null);
+      });
+    return () => { cancelled = true; };
+  }, [filePath]);
+
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt=""
+        className="shrink-0 rounded-[4px] border border-[var(--jf-border)] object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-[4px] border border-[var(--jf-border)] bg-[var(--jf-surface-2)] text-[var(--jf-fg-faint)]"
+      style={{ width: size, height: size }}
+    >
+      <ImagePlus size={Math.max(10, Math.round(size * 0.5))} />
+    </span>
+  );
+}
+
+/** 左侧面板 AI 对话：Markdown 回复 + 本地文件工具（删除需审批）+ 附图 */
+export function AiChatPanel({ selectedEntries = [] }: { selectedEntries?: WorkspaceEntry[] }) {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<string[]>([]);
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState<AiStatus>(EMPTY_STATUS);
@@ -92,19 +142,42 @@ export function AiChatPanel() {
     });
   }), []);
 
+  // 文件浏览器里选中的图片 → 可直接附图给模型看
+  const attachable = useMemo(
+    () => selectedEntries
+      .filter((entry) => !entry.isDirectory && isAiImageExtension(entry.extension))
+      .map((entry) => entry.path),
+    [selectedEntries],
+  );
+  const addable = attachable.filter((filePath) => !attachments.includes(filePath));
+
+  const attachSelection = () => {
+    if (addable.length === 0) return;
+    setAttachments((current) => [...new Set([...current, ...addable])].slice(0, MAX_ATTACHMENTS));
+  };
+
   const send = async () => {
     const content = draft.trim();
-    if (!content || isPending) return;
+    if ((!content && attachments.length === 0) || isPending) return;
     if (!status.configured) {
       setError("请先在「设置 → AI」中填写 API Key、Base URL 与模型名称");
       return;
     }
     const history: ChatMessage[] = entries
       .filter((entry) => entry.kind === "user" || entry.kind === "assistant")
-      .map((entry) => ({ role: entry.kind as "user" | "assistant", content: (entry as { content: string }).content }));
-    const payload: ChatMessage[] = [...history, { role: "user", content }];
-    setEntries([...entries, { kind: "user", content }]);
+      .map((entry) => {
+        const role = entry.kind as "user" | "assistant";
+        const files = entry.kind === "user" ? entry.attachments : undefined;
+        return { role, content: (entry as { content: string }).content, ...(files?.length ? { attachments: files } : {}) };
+      });
+    const outgoing = attachments.slice(0, MAX_ATTACHMENTS);
+    const payload: ChatMessage[] = [
+      ...history,
+      { role: "user", content, ...(outgoing.length > 0 ? { attachments: outgoing } : {}) },
+    ];
+    setEntries([...entries, { kind: "user", content, attachments: outgoing.length > 0 ? outgoing : undefined }]);
     setDraft("");
+    setAttachments([]);
     setError("");
     setIsPending(true);
     try {
@@ -117,7 +190,7 @@ export function AiChatPanel() {
     }
   };
 
-  const canSend = draft.trim().length > 0 && !isPending;
+  const canSend = (draft.trim().length > 0 || attachments.length > 0) && !isPending;
   const reasoningLevels = status.reasoning.enabled ? status.reasoning.levels : [];
   const hasRunningTool = entries.some((entry) => entry.kind === "tool" && entry.phase === "start");
 
@@ -153,7 +226,7 @@ export function AiChatPanel() {
             aria-label="清空对话"
             className="!size-6 !min-w-6 rounded-md text-[var(--jf-fg-faint)] hover:bg-[var(--jf-hover)] hover:text-[var(--jf-fg-muted)]"
             isDisabled={isPending}
-            onPress={() => { setEntries([]); setError(""); }}
+            onPress={() => { setEntries([]); setError(""); setAttachments([]); }}
           >
             <Trash2 size={12} />
           </Button>
@@ -168,7 +241,9 @@ export function AiChatPanel() {
             </div>
             <p className="m-0 text-[12px] text-[var(--jf-fg-muted)]">AI 对话</p>
             <p className="m-0 text-[10px] leading-4 text-[var(--jf-fg-faint)]">
-              {status.configured ? "可以让我查看、创建、移动文件；删除需你确认" : "尚未配置 AI 服务，请在设置中填写 API Key、Base URL 与模型名称"}
+              {status.configured
+                ? "可以帮你查素材、看图、读 PDF / Word 正文，也能整理文件；删除需你确认"
+                : "尚未配置 AI 服务，请在设置中填写 API Key、Base URL 与模型名称"}
             </p>
           </div>
         )}
@@ -196,6 +271,7 @@ export function AiChatPanel() {
                 </div>
               );
             }
+            const files = entry.kind === "user" ? entry.attachments ?? [] : [];
             return (
               <div
                 key={`${entry.kind}-${index}`}
@@ -203,7 +279,16 @@ export function AiChatPanel() {
                   ? "ml-auto max-w-[88%] rounded-lg rounded-br-sm border border-[var(--jf-accent-border)] bg-[var(--jf-accent-soft)] px-2.5 py-1.5 text-[11px] leading-[17px] whitespace-pre-wrap break-words text-[var(--jf-fg)]"
                   : "mr-auto max-w-[92%] rounded-lg rounded-bl-sm border border-[var(--jf-border)] bg-[var(--jf-surface-1)] px-2.5 py-1.5 text-[11px] leading-[17px] text-[var(--jf-fg)]"}
               >
-                {entry.kind === "assistant" ? <MarkdownMessage text={entry.content} /> : entry.content}
+                {entry.kind === "assistant"
+                  ? <MarkdownMessage text={entry.content} />
+                  : entry.content || (files.length > 0 ? <span className="text-[var(--jf-fg-muted)]">（仅图片）</span> : null)}
+                {files.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {files.map((filePath) => (
+                      <AttachmentThumb key={filePath} filePath={filePath} size={28} />
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -221,6 +306,31 @@ export function AiChatPanel() {
       )}
 
       <div className="shrink-0 border-t border-[var(--jf-border)] p-2.5">
+        {attachments.length > 0 && (
+          <div className="mb-1.5 flex flex-wrap gap-1.5">
+            {attachments.map((filePath) => (
+              <span
+                key={filePath}
+                className="flex max-w-full items-center gap-1.5 rounded-md border border-[var(--jf-border)] bg-[var(--jf-surface-1)] py-[3px] pr-1 pl-[3px]"
+              >
+                <AttachmentThumb filePath={filePath} />
+                <span className="min-w-0 max-w-[110px] truncate text-[10px] text-[var(--jf-fg-muted)]" title={filePath}>
+                  {leafName(filePath)}
+                </span>
+                <Button
+                  isIconOnly
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`移除 ${leafName(filePath)}`}
+                  className="!size-4 !min-w-4 rounded-sm text-[var(--jf-fg-faint)] hover:text-[var(--jf-fg)]"
+                  onPress={() => setAttachments((current) => current.filter((item) => item !== filePath))}
+                >
+                  <X size={10} />
+                </Button>
+              </span>
+            ))}
+          </div>
+        )}
         <TextArea
           aria-label="输入消息"
           placeholder={status.configured ? "输入消息，Enter 发送，Shift+Enter 换行" : "请先在设置中配置 AI 服务"}
@@ -237,8 +347,20 @@ export function AiChatPanel() {
             }
           }}
         />
-        <div className="mt-1.5 flex items-center justify-between gap-2">
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
+            {addable.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="!h-6 !min-w-0 gap-1 rounded-md border border-[var(--jf-border)] px-1.5 text-[10px] text-[var(--jf-fg-muted)] hover:text-[var(--jf-fg)]"
+                aria-label="附上文件浏览器中选中的图片"
+                isDisabled={isPending || attachments.length >= MAX_ATTACHMENTS}
+                onPress={attachSelection}
+              >
+                <ImagePlus size={12} /> 附图 {addable.length}
+              </Button>
+            )}
             {reasoningLevels.length > 0 && (
               <>
                 <span className="shrink-0 text-[10px] text-[var(--jf-fg-faint)]">推理</span>

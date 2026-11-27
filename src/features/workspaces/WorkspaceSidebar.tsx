@@ -15,6 +15,7 @@ export function WorkspaceSidebar({
   workspaces,
   activePath,
   selectedPath,
+  selectedEntries,
   treeVersion,
   isAdding,
   onAddWorkspace,
@@ -29,6 +30,8 @@ export function WorkspaceSidebar({
   workspaces: Workspace[];
   activePath: string;
   selectedPath: string;
+  /** 文件网格当前选中的条目（AI 面板附图用） */
+  selectedEntries: WorkspaceEntry[];
   treeVersion: number;
   isAdding: boolean;
   onAddWorkspace: () => void;
@@ -82,7 +85,7 @@ export function WorkspaceSidebar({
 
       {view === "ai" ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <AiChatPanel />
+          <AiChatPanel selectedEntries={selectedEntries} />
         </div>
       ) : (
         <>
