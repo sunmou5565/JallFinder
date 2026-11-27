@@ -21,6 +21,8 @@ export interface ZipEntry {
 export interface ZipArchive {
   /** 全部条目名（按中央目录顺序） */
   names: string[];
+  /** 条目元数据（目录列表用） */
+  entries: ZipEntry[];
   has: (name: string) => boolean;
   /** 读取条目内容；不存在返回 null */
   read: (name: string) => Buffer | null;
@@ -99,6 +101,7 @@ export function openZip(buffer: Buffer): ZipArchive {
   const index = new Map(entries.map((entry) => [entry.name, entry]));
   return {
     names: entries.map((entry) => entry.name),
+    entries,
     has: (name) => index.has(name),
     read: (name) => {
       const entry = index.get(name);

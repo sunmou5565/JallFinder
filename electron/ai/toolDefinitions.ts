@@ -19,10 +19,29 @@ export const AI_TOOL_DEFINITIONS = [
     function: {
       name: "read_file",
       description:
-        "读取文件的正文。文本文件直接返回原文；PDF、Word(.docx)、Excel(.xlsx)、PowerPoint(.pptx)、RTF 会自动提取文字（PDF 最多前 40 页，单次约 3 万字符）。图片请用 view_image。路径必须在已添加的工作区内。",
+        "读取文件的正文：文本文件返回原文；文档自动提取文字——PDF（默认前 40 页）、Word（.docx/.doc）、Excel（.xlsx/.xls）、PowerPoint（.pptx/.ppt）、OpenDocument（.odt/.ods/.odp）、EPUB、RTF、HTML，以及 gzip 压缩的工程文件（.prproj）。单次约 3 万字符。图片请用 view_image，压缩包请用 list_archive。路径必须在已添加的工作区内。",
       parameters: {
         type: "object",
-        properties: { path: { type: "string", description: "文件的绝对路径" } },
+        properties: {
+          path: { type: "string", description: "文件的绝对路径" },
+          pages: { type: "string", description: "仅 PDF 有效：读哪几页，例如 \"3\" 或 \"5-12\"；不填则从头读" },
+        },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "list_archive",
+      description:
+        "列出 ZIP 压缩包里的文件（名称、原始大小、压缩后大小），用于确认交付包里有什么。RAR / 7z 暂不支持。路径必须在已添加的工作区内。",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "压缩包绝对路径" },
+          limit: { type: "number", description: "最多列出多少个文件，默认 300" },
+        },
         required: ["path"],
       },
     },

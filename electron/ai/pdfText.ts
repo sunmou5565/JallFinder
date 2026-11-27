@@ -100,7 +100,7 @@ export interface PdfTextResult {
 
 export async function extractPdfText(
   buffer: Buffer,
-  options: { maxPages: number; maxChars: number },
+  options: { maxPages: number; maxChars: number; firstPage?: number },
 ): Promise<PdfTextResult> {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
@@ -114,11 +114,12 @@ export async function extractPdfText(
 
   try {
     const pages = document.numPages;
-    const pagesRead = Math.min(pages, Math.max(1, options.maxPages));
+    const start = Math.min(Math.max(1, Math.floor(options.firstPage ?? 1)), Math.max(1, pages));
+    const end = Math.min(pages, start + Math.max(1, options.maxPages) - 1);
     const chunks: string[] = [];
     let length = 0;
-    let truncated = pagesRead < pages;
-    for (let index = 1; index <= pagesRead; index += 1) {
+    let truncated = end < pages;
+    for (let index = start; index <= end; index += 1) {
       const page = await document.getPage(index);
       const content = await page.getTextContent();
       const text = pageTextFromItems(content.items).trimEnd();
@@ -131,7 +132,7 @@ export async function extractPdfText(
       chunks.push(text);
       length += text.length + 1;
     }
-    return { text: chunks.join("\n\n"), pages, pagesRead, truncated };
+    return { text: chunks.join("\n\n"), pages, pagesRead: Math.max(0, end - start + 1), truncated };
   } finally {
     await document.destroy?.().catch(() => {});
   }

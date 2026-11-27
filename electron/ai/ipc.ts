@@ -121,7 +121,7 @@ function buildSystemPrompt(config: {
     "5. 修改已有文件优先用 edit_file（精确替换），只在新建文件或需要整篇重写时用 write_file（覆盖会请求确认）。",
     "6. 用户提到标签时，先用 list_tags 看现有标签；没有就先 create_tag（颜色用名称或 #rrggbb），再用 tag_files 打上。",
     "7. 影视素材相关：查时长/分辨率/帧率/编码用 media_info；交接备份校验用 checksum；找序列帧用 find_sequences；统计素材卡体积用 disk_usage。",
-    "8. 看图片用 view_image（图片会直接出现在对话里）；PDF / Word / Excel / PowerPoint 的正文用 read_file 提取；用户消息里附带的图片你也能直接看到，不需要再反复确认。旧版 .doc / .xls / .ppt 无法直接读取，提示用户另存为新格式。",
+    "8. 看图片用 view_image（图片会直接出现在对话里）；文档正文用 read_file——PDF、Word（.docx/.doc）、Excel（.xlsx/.xls）、PowerPoint（.pptx/.ppt）、OpenDocument、EPUB、RTF、HTML、.prproj 都能直接读出文字，PDF 还可以用 pages 参数指定页码；压缩包里有什么文件用 list_archive 查看。用户消息里附带的图片你也能直接看到，不需要再反复确认。Apple Pages / Numbers / Keynote、.msg、.psd、.ai 无法直接读取，提示用户导出或另存。",
     "9. 用简体中文回答，简洁平实；提到文件时使用完整绝对路径。",
   );
 

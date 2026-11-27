@@ -19,6 +19,12 @@ import { relativeParentPath } from "../../shared/paths";
 import { requestVideoPoster } from "./videoPoster";
 import { ui } from "../../app/ui";
 
+/** 文档类扩展名：卡片上用统一的文档图标，而不是「未知文件」 */
+const DOCUMENT_EXTENSIONS = new Set([
+  "pdf", "docx", "docm", "doc", "xlsx", "xlsm", "xls", "pptx", "pptm", "ppt",
+  "odt", "ods", "odp", "epub", "rtf", "pages", "numbers", "key",
+]);
+
 export function EntryGlyph({ entry, size = 17 }: { entry: WorkspaceEntry; size?: number }) {
   if (entry.isDirectory) return <Folder className={`${ui.fileIcon} ${ui.folderFileIcon}`} size={size} />;
   const kind = fileKind(entry.extension);
@@ -35,7 +41,7 @@ export function EntryGlyph({ entry, size = 17 }: { entry: WorkspaceEntry; size?:
       : <Music2 className={`${ui.fileIcon} ${ui.audioFileIcon}`} size={size} />;
   }
   if (kind === "subtitle") return <FileText className={`${ui.fileIcon} ${ui.codeFileIcon}`} size={size} />;
-  if (["pdf", "docx"].includes(extension)) return <FileText className={ui.fileIcon} size={size} />;
+  if (DOCUMENT_EXTENSIONS.has(extension)) return <FileText className={ui.fileIcon} size={size} />;
   if (kind === "project") return <Box className={`${ui.fileIcon} ${ui.projectFileIcon}`} size={size} />;
   if (["json", "js", "ts", "jsx", "tsx", "html", "css", "md"].includes(extension)) {
     return <Braces className={`${ui.fileIcon} ${ui.codeFileIcon}`} size={size} />;

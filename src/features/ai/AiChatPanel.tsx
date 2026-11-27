@@ -22,6 +22,7 @@ const TOOL_LABELS: Record<string, string> = {
   list_directory: "列出目录",
   read_file: "读取文件",
   view_image: "查看图片",
+  list_archive: "查看压缩包",
   create_entry: "创建",
   move_entry: "移动",
   directory_tree: "查看目录树",

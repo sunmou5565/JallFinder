@@ -5,6 +5,7 @@ import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { shell } from "electron";
 import { probeMediaFile as probeMedia } from "../media/probe";
+import { listArchive } from "./archives";
 import { documentKindOf, extractDocumentText, legacyDocumentHint } from "./documents";
 import { isImageFile, readImagePart, type ImagePart } from "./vision";
 import { compileAdvancedFilter } from "../workspace/searchFilter";
@@ -135,13 +136,30 @@ async function readTextFile(target: string) {
   };
 }
 
-/** read_file 的实际入口：文本 / 文档 / 旧版格式 / 图片分流处理 */
-async function readFileContent(target: string) {
+/** read_file 的实际入口：文本 / 文档 / 旧版格式 / 图片 / 压缩包分流处理 */
+async function readFileContent(target: string, pages?: unknown) {
   const legacyHint = legacyDocumentHint(target);
   if (legacyHint) throw new Error(legacyHint);
-  if (documentKindOf(target)) return extractDocumentText(target);
+  if (documentKindOf(target)) {
+    return extractDocumentText(target, { pages: typeof pages === "string" ? pages : undefined });
+  }
   if (isImageFile(target)) throw new Error("这是图片文件，请改用 view_image 查看图片内容");
+  const head = await readFileHead(target, 4);
+  if (head.length >= 4 && head.readUInt32LE(0) === 0x04034b50) {
+    throw new Error("这是 ZIP 压缩包，请用 list_archive 查看里面的文件清单");
+  }
   return readTextFile(target);
+}
+
+async function readFileHead(target: string, length: number) {
+  const handle = await fs.open(target, "r");
+  try {
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
 }
 
 async function createEntry(target: string, kind: string, content: unknown) {
@@ -729,7 +747,12 @@ export async function executeTool(
       }
       case "read_file": {
         const target = guardPath(args.path, workspaces, "文件路径");
-        return { ok: true, data: await readFileContent(target) };
+        return { ok: true, data: await readFileContent(target, args.pages) };
+      }
+      case "list_archive": {
+        const target = guardPath(args.path, workspaces, "压缩包路径");
+        const limit = Number(args.limit);
+        return { ok: true, data: await listArchive(target, { limit: Number.isFinite(limit) && limit > 0 ? limit : undefined }) };
       }
       case "view_image": {
         const target = guardPath(args.path, workspaces, "图片路径");
