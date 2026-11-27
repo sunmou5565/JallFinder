@@ -65,6 +65,7 @@ declare global {
       isMaximized: () => Promise<boolean>;
       onMaximizedChanged: (listener: (maximized: boolean) => void) => () => void;
       startWindowDrag: () => Promise<boolean>;
+      moveWindowBy: (dx: number, dy: number) => Promise<void>;
       endWindowDrag: () => Promise<void>;
       close: () => Promise<void>;
       openSettings: () => Promise<void>;

@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld("workspaceApi", {
     return () => { ipcRenderer.removeListener("window:maximized-changed", handler); };
   },
   startWindowDrag: (): Promise<boolean> => ipcRenderer.invoke("window:drag-start"),
+  moveWindowBy: (dx: number, dy: number): Promise<void> => ipcRenderer.invoke("window:drag-move", dx, dy),
   endWindowDrag: (): Promise<void> => ipcRenderer.invoke("window:drag-end"),
   close: (): Promise<void> => ipcRenderer.invoke("window:close"),
   openSettings: (): Promise<void> => ipcRenderer.invoke("settings:open"),

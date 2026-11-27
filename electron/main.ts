@@ -137,7 +137,6 @@ ipcMain.handle("window:minimize", (event) => BrowserWindow.fromWebContents(event
  * 拖拽标题栏时如果处于铺满状态，先还原再跟着鼠标走（原生窗口的行为）。
  */
 const restoreBounds = new WeakMap<BrowserWindow, Rectangle>();
-let dragStopTimer: NodeJS.Timeout | null = null;
 
 function workAreaFor(win: BrowserWindow) {
   return screen.getDisplayMatching(win.getBounds()).workArea;
@@ -175,10 +174,7 @@ function restoreWindow(win: BrowserWindow) {
 }
 
 function stopWindowDrag() {
-  if (dragStopTimer) {
-    clearInterval(dragStopTimer);
-    dragStopTimer = null;
-  }
+  dragSession = null;
 }
 
 ipcMain.handle("window:toggle-maximize", (event) => {
@@ -194,41 +190,41 @@ ipcMain.handle("window:is-maximized", (event) => {
   return win ? isWindowFilled(win) : false;
 });
 
-// 从「铺满」状态开始拖拽：先还原到记忆尺寸，把光标放回标题栏对应位置，再跟随光标移动
+/*
+ * 铺满状态下拖拽标题栏：先还原到记忆尺寸、把光标放回标题栏对应位置，
+ * 之后由渲染层按 pointermove 的屏幕坐标增量驱动。
+ * 不用轮询光标：万一收不到 pointerup，窗口最多停在原地，不会失控跟着鼠标跑。
+ */
+let dragSession: { win: BrowserWindow; originX: number; originY: number } | null = null;
+
 ipcMain.handle("window:drag-start", (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || !isWindowFilled(win)) return false;
-  stopWindowDrag();
 
   const cursor = screen.getCursorScreenPoint();
   const current = win.getBounds();
   const ratio = Math.min(Math.max((cursor.x - current.x) / Math.max(1, current.width), 0.05), 0.95);
   const saved = restoreBounds.get(win) ?? { x: 0, y: 0, width: 1440, height: 900 };
-  const width = Math.max(saved.width, win.getMinimumSize()[0] || 1040);
-  const height = Math.max(saved.height, win.getMinimumSize()[1] || 680);
+  const [minWidth, minHeight] = win.getMinimumSize();
+  const width = Math.max(saved.width, minWidth || 1040);
+  const height = Math.max(saved.height, minHeight || 680);
   const origin = { x: Math.round(cursor.x - width * ratio), y: Math.round(cursor.y - 24) };
 
   if (win.isMaximized()) win.unmaximize();
   win.setBounds({ x: origin.x, y: origin.y, width, height });
   notifyMaximized(win);
-
-  const startCursor = cursor;
-  // 轮询光标而不是依赖渲染层事件：窗口移动时页面事件会抖动
-  dragStopTimer = setInterval(() => {
-    if (win.isDestroyed()) {
-      stopWindowDrag();
-      return;
-    }
-    const now = screen.getCursorScreenPoint();
-    win.setPosition(origin.x + (now.x - startCursor.x), origin.y + (now.y - startCursor.y));
-  }, 16);
-  // 兜底：万一收不到 drag-end，60 秒后自动停
-  setTimeout(stopWindowDrag, 60000);
+  dragSession = { win, originX: origin.x, originY: origin.y };
   return true;
 });
 
+ipcMain.handle("window:drag-move", (event, dx: unknown, dy: unknown) => {
+  if (!dragSession || dragSession.win.isDestroyed()) return;
+  if (typeof dx !== "number" || typeof dy !== "number" || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+  dragSession.win.setPosition(Math.round(dragSession.originX + dx), Math.round(dragSession.originY + dy));
+});
+
 ipcMain.handle("window:drag-end", () => {
-  stopWindowDrag();
+  dragSession = null;
 });
 ipcMain.handle("window:close", (event) => BrowserWindow.fromWebContents(event.sender)?.close());
 

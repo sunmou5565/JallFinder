@@ -115,33 +115,41 @@ export default function App() {
     return window.workspaceApi.onMaximizedChanged(setIsMaximized);
   }, []);
 
-  // 铺满状态下标题栏不再是系统拖拽区，改由这里接管：移动超过 4px 才真正开始拖，避免单击就还原
+  // 铺满状态下标题栏不再是系统拖拽区，改由这里接管：移动超过 4px 才真正开始拖，避免单击就还原。
+  // 位移用屏幕坐标（client 坐标会随窗口移动而失真）。
   const beginTitlebarDrag = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0 || !isMaximized) return;
     const startX = event.clientX;
     const startY = event.clientY;
-    const detach = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", detach);
-      window.removeEventListener("pointercancel", detach);
-    };
+    let baseX = 0;
+    let baseY = 0;
+    let dragging = false;
+
     const onMove = (moveEvent: PointerEvent) => {
-      if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return;
-      detach();
-      setIsDraggingWindow(true);
-      void window.workspaceApi.startWindowDrag();
-      const stop = () => {
-        setIsDraggingWindow(false);
-        void window.workspaceApi.endWindowDrag();
-        window.removeEventListener("pointerup", stop);
-        window.removeEventListener("pointercancel", stop);
-      };
-      window.addEventListener("pointerup", stop);
-      window.addEventListener("pointercancel", stop);
+      if (!dragging) {
+        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return;
+        dragging = true;
+        baseX = moveEvent.screenX;
+        baseY = moveEvent.screenY;
+        setIsDraggingWindow(true);
+        void window.workspaceApi.startWindowDrag();
+        return;
+      }
+      void window.workspaceApi.moveWindowBy(moveEvent.screenX - baseX, moveEvent.screenY - baseY);
     };
+
+    const finish = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      if (!dragging) return;
+      setIsDraggingWindow(false);
+      void window.workspaceApi.endWindowDrag();
+    };
+
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", detach);
-    window.addEventListener("pointercancel", detach);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
   };
 
   // 启动：从主进程 YAML 配置（./config/jallfinder.yaml）恢复状态
