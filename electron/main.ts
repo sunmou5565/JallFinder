@@ -41,6 +41,9 @@ function configureRestrictedEnvironment() {
 
 configureRestrictedEnvironment();
 
+// 任务栏分组 / 通知归属用固定 AppUserModelID，与 electron-builder 的 appId 保持一致
+if (process.platform === "win32") app.setAppUserModelId("com.sunmou5565.jallfinder");
+
 // 由 scripts/launch-electron.mjs 拉起时（开发模式），父进程被 nodemon 杀掉后本进程要跟着退出，
 // 否则会留下一个占着单实例锁的孤儿窗口，热重启看起来"没反应"。
 const parentPid = Number(process.env.JALLFINDER_PARENT_PID);
@@ -100,6 +103,8 @@ function createWindow() {
     backgroundColor: "#00000000",
     backgroundMaterial: "acrylic",
     title: "JallFinder",
+    // 开发态用仓库里的图标；打包后由 exe 自带图标，无需再指定
+    ...(app.isPackaged ? {} : { icon: path.join(app.getAppPath(), "build", "icon.png") }),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,

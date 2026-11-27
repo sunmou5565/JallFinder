@@ -42,4 +42,4 @@ test/*.mov
 dist-app/
 release/
 app-out/
-build/
+out/

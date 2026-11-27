@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgD2" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#232e40"/>
+      <stop offset="1" stop-color="#101520"/>
+    </linearGradient>
+    <linearGradient id="accentD2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a9c6ff"/>
+      <stop offset="1" stop-color="#7f9ce0"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="12" y="12" width="488" height="488" rx="110" fill="url(#bgD2)"/>
+  <rect x="12" y="12" width="488" height="488" rx="110" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="3"/>
+
+  <!-- 三个胶片画格：2 个齿孔/边，尺寸更大更好认 -->
+  <g>
+    <rect x="92" y="92" width="152" height="152" rx="26" fill="#33405a"/>
+    <g fill="#141a25">
+      <rect x="118" y="108" width="40" height="16" rx="6"/>
+      <rect x="178" y="108" width="40" height="16" rx="6"/>
+      <rect x="118" y="212" width="40" height="16" rx="6"/>
+      <rect x="178" y="212" width="40" height="16" rx="6"/>
+    </g>
+
+    <rect x="268" y="92" width="152" height="152" rx="26" fill="#33405a"/>
+    <g fill="#141a25">
+      <rect x="294" y="108" width="40" height="16" rx="6"/>
+      <rect x="354" y="108" width="40" height="16" rx="6"/>
+      <rect x="294" y="212" width="40" height="16" rx="6"/>
+      <rect x="354" y="212" width="40" height="16" rx="6"/>
+    </g>
+
+    <rect x="92" y="268" width="152" height="152" rx="26" fill="#33405a"/>
+    <g fill="#141a25">
+      <rect x="118" y="284" width="40" height="16" rx="6"/>
+      <rect x="178" y="284" width="40" height="16" rx="6"/>
+      <rect x="118" y="388" width="40" height="16" rx="6"/>
+      <rect x="178" y="388" width="40" height="16" rx="6"/>
+    </g>
+  </g>
+
+  <!-- 右下：镜头 + 播放，和网格同一格 -->
+  <circle cx="344" cy="344" r="76" fill="#141a25"/>
+  <circle cx="344" cy="344" r="76" fill="none" stroke="url(#accentD2)" stroke-width="22"/>
+  <path d="M326 311 L326 377 L384 344 Z" fill="#eef4ff" stroke="#eef4ff" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M402 402 L436 436" stroke="url(#accentD2)" stroke-width="28" stroke-linecap="round"/>
+</svg>

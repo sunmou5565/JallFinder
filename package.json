@@ -71,7 +71,8 @@
           ]
         }
       ],
-      "artifactName": "JallFinder-${version}-portable.${ext}"
+      "artifactName": "JallFinder-${version}-portable.${ext}",
+      "icon": "build/icon.ico"
     },
     "portable": {
       "requestExecutionLevel": "user",
