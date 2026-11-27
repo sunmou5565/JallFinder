@@ -75,9 +75,22 @@ npm run dev      # Vite + tsc watch + nodemon 热重启
 ```bash
 npm run build    # 主进程 + 类型检查 + 渲染层构建
 npm start        # 运行构建产物
-npm test         # 三个回归脚本（搜索语法 / AI 工具 / 媒体解析）
+npm test         # 四个回归脚本（搜索语法 / 文本嗅探 / AI 工具 / 媒体解析）
 npm run typecheck
 ```
+
+### 打包
+
+```bash
+npm run dist     # = npm run build && electron-builder --win portable --x64
+```
+
+产物：`release/JallFinder-<版本>-portable.exe`（单文件、免安装、无需管理员权限）。
+
+- 首次启动会解压到 `%TEMP%\JallFinder`，之后直接运行
+- 配置写在 **exe 同目录** 的 `config/jallfinder.yaml`（便携版特性，不碰 AppData 与注册表）
+- 未做代码签名，首次运行可能出现「安全警告」或 SmartScreen 提示，选择继续运行即可
+- 想换输出目录：`--config.directories.output="D:/somewhere"`
 
 > 部分受限环境（沙箱 / 低完整性令牌）里 `%APPDATA%` 不可写，Chromium 单实例锁会让进程直接退出。
 > `npm run dev` / `npm start` 都经过 `scripts/launch-electron.mjs`：正常环境原样启动；检测到该崩溃码时

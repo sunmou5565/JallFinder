@@ -52,7 +52,7 @@
     "productName": "JallFinder",
     "copyright": "Copyright © 2026 sunmou5565",
     "directories": {
-      "output": "dist-app",
+      "output": "release",
       "buildResources": "build"
     },
     "files": [
