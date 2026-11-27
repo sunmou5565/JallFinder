@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, Card, Input, Spinner } from "@heroui/react";
 import {
   ArrowLeft,
@@ -76,6 +76,10 @@ export default function App() {
   const [actionDialog, setActionDialog] = useState<ActionDialogRequest | null>(null);
   const [dialogError, setDialogError] = useState("");
   const [isActionPending, setIsActionPending] = useState(false);
+  // 窗口是否处于「铺满工作区」状态（无边框窗口不会原生最大化，状态由主进程判定后广播）
+  const [isMaximized, setIsMaximized] = useState(false);
+  // 手动拖拽还原进行中：这期间标题栏保持非拖拽区，避免和系统拖拽打架
+  const [isDraggingWindow, setIsDraggingWindow] = useState(false);
   const directoryCache = useRef(new Map<string, WorkspaceEntry[]>());
   const selectionAnchorPath = useRef("");
   const previewCloseTimer = useRef<number | null>(null);
@@ -104,6 +108,41 @@ export default function App() {
 
   // 独立设置窗口的变更通过主进程广播回来，主窗实时跟随
   useEffect(() => window.workspaceApi.onSettingsChanged(setSettings), []);
+
+  // 窗口最大化状态：启动时同步一次，之后由主进程广播（按钮 / 拖拽 / 双击都会触发）
+  useEffect(() => {
+    void window.workspaceApi.isMaximized().then(setIsMaximized).catch(() => {});
+    return window.workspaceApi.onMaximizedChanged(setIsMaximized);
+  }, []);
+
+  // 铺满状态下标题栏不再是系统拖拽区，改由这里接管：移动超过 4px 才真正开始拖，避免单击就还原
+  const beginTitlebarDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || !isMaximized) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const detach = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", detach);
+      window.removeEventListener("pointercancel", detach);
+    };
+    const onMove = (moveEvent: PointerEvent) => {
+      if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return;
+      detach();
+      setIsDraggingWindow(true);
+      void window.workspaceApi.startWindowDrag();
+      const stop = () => {
+        setIsDraggingWindow(false);
+        void window.workspaceApi.endWindowDrag();
+        window.removeEventListener("pointerup", stop);
+        window.removeEventListener("pointercancel", stop);
+      };
+      window.addEventListener("pointerup", stop);
+      window.addEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", detach);
+    window.addEventListener("pointercancel", detach);
+  };
 
   // 启动：从主进程 YAML 配置（./config/jallfinder.yaml）恢复状态
   useEffect(() => {
@@ -928,13 +967,17 @@ export default function App() {
 
   return (
     <main className={`${ui.frame} ${isDarkTheme ? "dark theme-dark" : "theme-light"}`}>
-      <header className={ui.titlebar}>
+      <header
+        className={`${ui.titlebar} ${isMaximized || isDraggingWindow ? "" : "app-drag-region"}`}
+        onDoubleClick={() => void window.workspaceApi.toggleMaximize()}
+        onPointerDown={beginTitlebarDrag}
+      >
         <div className={ui.titlebarTitle}>JallFinder</div>
         <div className={ui.windowActions}>
           <Button isIconOnly size="sm" variant="ghost" className={ui.windowButton} aria-label="最小化" onPress={() => void window.workspaceApi.minimize()}>
             <Minus size={15} />
           </Button>
-          <Button isIconOnly size="sm" variant="ghost" className={ui.windowButton} aria-label="最大化" onPress={() => void window.workspaceApi.toggleMaximize()}>
+          <Button isIconOnly size="sm" variant="ghost" className={ui.windowButton} aria-label={isMaximized ? "还原窗口" : "最大化"} onPress={() => void window.workspaceApi.toggleMaximize()}>
             <Square size={12} />
           </Button>
           <Button isIconOnly size="sm" variant="ghost" aria-label="关闭" className={`${ui.windowButton} ${ui.closeWindowButton}`} onPress={() => void window.workspaceApi.close()}>

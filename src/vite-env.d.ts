@@ -62,6 +62,10 @@ declare global {
       transferEntries: (sourcePaths: string[], targetDirectory: string, operation: "copy" | "cut") => Promise<void>;
       minimize: () => Promise<void>;
       toggleMaximize: () => Promise<boolean>;
+      isMaximized: () => Promise<boolean>;
+      onMaximizedChanged: (listener: (maximized: boolean) => void) => () => void;
+      startWindowDrag: () => Promise<boolean>;
+      endWindowDrag: () => Promise<void>;
       close: () => Promise<void>;
       openSettings: () => Promise<void>;
       onSettingsChanged: (listener: (settings: AppSettings) => void) => () => void;

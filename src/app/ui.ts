@@ -1,6 +1,6 @@
 export const ui = {
   frame: "jf-frame relative flex h-full w-full flex-col overflow-hidden border border-[var(--jf-border-strong)] text-[var(--jf-fg)] bg-[image:var(--jf-frame-bg)] shadow-[var(--jf-frame-inset)]",
-  titlebar: "jf-titlebar app-drag-region relative z-10 flex h-12 min-h-12 shrink-0 items-center justify-end border-b border-[var(--jf-border)] px-[11px] pl-5 select-none",
+  titlebar: "jf-titlebar relative z-10 flex h-12 min-h-12 shrink-0 items-center justify-end border-b border-[var(--jf-border)] px-[11px] pl-5 select-none",
   titlebarTitle: "pointer-events-none absolute left-1/2 -translate-x-1/2 text-xs tracking-[0.2px] text-[var(--jf-fg-muted)]",
   windowActions: "no-drag-region flex items-center gap-[3px]",
   windowButton: "h-7 w-[30px] min-w-[30px] rounded-[7px] text-[var(--jf-fg-muted)]",

@@ -73,6 +73,14 @@ contextBridge.exposeInMainWorld("workspaceApi", {
     ipcRenderer.invoke("workspace:transfer-entries", sourcePaths, targetDirectory, operation),
   minimize: (): Promise<void> => ipcRenderer.invoke("window:minimize"),
   toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke("window:toggle-maximize"),
+  isMaximized: (): Promise<boolean> => ipcRenderer.invoke("window:is-maximized"),
+  onMaximizedChanged: (listener: (maximized: boolean) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, value: boolean) => listener(value);
+    ipcRenderer.on("window:maximized-changed", handler);
+    return () => { ipcRenderer.removeListener("window:maximized-changed", handler); };
+  },
+  startWindowDrag: (): Promise<boolean> => ipcRenderer.invoke("window:drag-start"),
+  endWindowDrag: (): Promise<void> => ipcRenderer.invoke("window:drag-end"),
   close: (): Promise<void> => ipcRenderer.invoke("window:close"),
   openSettings: (): Promise<void> => ipcRenderer.invoke("settings:open"),
   onSettingsChanged: (listener: (settings: AppSettingsShape) => void): (() => void) => {
