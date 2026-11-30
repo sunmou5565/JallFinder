@@ -980,10 +980,28 @@ export default function App() {
   const [isExternalDropActive, setIsExternalDropActive] = useState(false);
   const [dropModifier, setDropModifier] = useState<"copy" | "move">("copy");
   const [dropCrumbPath, setDropCrumbPath] = useState("");
+  /** dragenter/dragleave 是成对但常不平衡的，用引用计数 + 显式清空来保证提示一定收得掉 */
+  const externalDragDepth = useRef(0);
+  const lastDragActivity = useRef(0);
+  const resetExternalDrag = () => {
+    externalDragDepth.current = 0;
+    setIsExternalDropActive(false);
+  };
+
+  // 兜底看门狗：万一 drop / dragleave 都没送到，1.5 秒没有新的 dragover 就把提示收掉
+  useEffect(() => {
+    if (!isExternalDropActive) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastDragActivity.current > 1500) resetExternalDrag();
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [isExternalDropActive]);
 
   const handleDropInto = async (targetDirectory: string, event: ReactDragEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    // 这里的 stopPropagation 会挡掉 window 上的 drop 监听，所以必须自己把提示收掉
+    resetExternalDrag();
     if (!targetDirectory) return;
     const internalPaths = readDragPaths(event.dataTransfer);
     const isInternal = internalPaths.length > 0;
@@ -1017,40 +1035,46 @@ export default function App() {
     }
   };
 
-  // 从系统拖文件进窗口：显示一个提示层，并阻止 Chromium 默认的「打开这个文件」
+  // 从系统拖文件进窗口：显示提示胶囊，并阻止 Chromium 默认的「打开这个文件」
   useEffect(() => {
-    let depth = 0;
     const isFileDrag = (event: DragEvent) => Boolean(event.dataTransfer) && Array.from(event.dataTransfer!.types).includes("Files");
     const onEnter = (event: DragEvent) => {
       if (!isFileDrag(event)) return;
-      depth += 1;
+      externalDragDepth.current += 1;
+      lastDragActivity.current = Date.now();
       setDropModifier(event.shiftKey ? "move" : "copy");
       setIsExternalDropActive(true);
     };
     const onLeave = (event: DragEvent) => {
       if (!isFileDrag(event)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setIsExternalDropActive(false);
+      externalDragDepth.current = Math.max(0, externalDragDepth.current - 1);
+      if (externalDragDepth.current === 0) setIsExternalDropActive(false);
     };
     const onOver = (event: DragEvent) => {
       if (!isFileDrag(event)) return;
       event.preventDefault();
+      lastDragActivity.current = Date.now();
       if (event.dataTransfer) event.dataTransfer.dropEffect = event.shiftKey ? "move" : "copy";
       setDropModifier(event.shiftKey ? "move" : "copy");
+      // 兜底：dragleave 丢过一次时把提示补回来（同值 setState 不会触发重渲染）
+      setIsExternalDropActive(true);
     };
-    const onDrop = () => {
-      depth = 0;
+    // drop / dragend 都可能是这次拖拽的终点（拖到窗口外松手只有 dragend）
+    const onFinish = () => {
+      externalDragDepth.current = 0;
       setIsExternalDropActive(false);
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragleave", onLeave);
     window.addEventListener("dragover", onOver);
-    window.addEventListener("drop", onDrop);
+    window.addEventListener("drop", onFinish);
+    window.addEventListener("dragend", onFinish);
     return () => {
       window.removeEventListener("dragenter", onEnter);
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("dragover", onOver);
-      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("drop", onFinish);
+      window.removeEventListener("dragend", onFinish);
     };
   }, []);
 
