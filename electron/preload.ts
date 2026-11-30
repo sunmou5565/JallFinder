@@ -38,6 +38,12 @@ contextBridge.exposeInMainWorld("workspaceApi", {
     ipcRenderer.on("ai:tool-event", handler);
     return () => { ipcRenderer.removeListener("ai:tool-event", handler); };
   },
+  /** AI 改动了磁盘：刷新当前目录 / 标签 */
+  onWorkspaceChanged: (listener: (event: WorkspaceChangedShape) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, value: WorkspaceChangedShape) => listener(value);
+    ipcRenderer.on("workspace:changed", handler);
+    return () => { ipcRenderer.removeListener("workspace:changed", handler); };
+  },
   onAiChanged: (listener: (status: AiStatusShape) => void): (() => void) => {
     const handler = (_event: IpcRendererEvent, value: AiStatusShape) => listener(value);
     ipcRenderer.on("ai:changed", handler);
@@ -52,6 +58,8 @@ contextBridge.exposeInMainWorld("workspaceApi", {
     ipcRenderer.invoke("workspace:get-thumbnail", filePath),
   readTextFile: (filePath: string): Promise<TextPreviewResult> =>
     ipcRenderer.invoke("workspace:read-text-file", filePath),
+  readSheet: (filePath: string): Promise<SheetPreviewShape> =>
+    ipcRenderer.invoke("workspace:read-sheet", filePath),
   getMediaUrl: (filePath: string): Promise<string> =>
     ipcRenderer.invoke("workspace:get-media-url", filePath),
   mediaInfo: (filePath: string): Promise<MediaInfoShape | null> =>
@@ -167,6 +175,17 @@ interface ApprovalRequestShape {
   id: string;
   paths: string[];
   actionLabel: string;
+  items?: { path: string; isDirectory: boolean; children?: number }[];
+}
+
+interface WorkspaceChangedShape {
+  kind: "files" | "tags";
+  paths: string[];
+}
+
+interface SheetPreviewShape {
+  sheets: { name: string; rows: string[][] }[];
+  truncated: boolean;
 }
 
 interface ToolEventShape {

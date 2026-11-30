@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
 import { compileAdvancedFilter } from "./searchFilter";
 import { looksLikeText } from "./textSniff";
+import { extractDocumentText, isDocumentFile, readSpreadsheet } from "../ai/documents";
 import { probeMediaFile } from "../media/probe";
 import { reconcileWorkspaceTags, createTagResolver } from "../tags/ipc";
 
@@ -384,7 +385,15 @@ export function registerWorkspaceIpc() {
 
     // 不看扩展名：按内容嗅探，没有扩展名的 .gitattributes / LICENSE / Makefile 也能预览
     const sample = contentBuffer.subarray(0, Math.min(contentBuffer.length, 64 * 1024));
-    if (!looksLikeText(sample)) throw new Error("这不是文本文件，无法按文本预览");
+    if (!looksLikeText(sample)) {
+      // 二进制文档（doc / ppt / odt / epub …）退回正文提取，别让用户只看到一句报错
+      if (isDocumentFile(resolvedPath)) {
+        const document = await extractDocumentText(resolvedPath, { maxChars: 200000 });
+        const header = `【${document.kind} 正文（自动提取${document.note ? `：${document.note}` : ""}）】\n\n`;
+        return { content: header + document.text, truncated: document.truncated, totalBytes: stats.size };
+      }
+      throw new Error("这不是文本文件，无法按文本预览");
+    }
     return {
       content: contentBuffer.toString("utf8"),
       truncated: stats.size > maxBytes,
@@ -407,6 +416,11 @@ export function registerWorkspaceIpc() {
     }
     mediaAssets.set(token, { path: resolvedPath, mimeType });
     return `jallfinder-media://asset/${token}`;
+  });
+
+  ipcMain.handle("workspace:read-sheet", async (_event, filePath: unknown) => {
+    const resolvedPath = requirePath(filePath, "表格路径");
+    return readSpreadsheet(resolvedPath, { maxRows: 500, maxColumns: 40 });
   });
 
   ipcMain.handle("workspace:read-docx", async (_event, filePath: unknown) => {

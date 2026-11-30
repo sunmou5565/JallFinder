@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { Key } from "react";
 import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
-import type { AppConfigPatch, AppSettings, PanelLayout, TagsState, TextPreviewResult, Workspace, WorkspaceEntry, WorkspaceSearchResult } from "../shared/types";
+import type { AppConfigPatch, AppSettings, PanelLayout, TagsState, TextPreviewResult, Workspace, WorkspaceChanged, WorkspaceEntry, WorkspaceSearchResult } from "../shared/types";
 import { DEFAULT_SETTINGS, DEFAULT_TAGS, languageByExtension } from "../shared/constants";
 import { isPathInside, isValidEntryName, leafName, parentPath, workspaceRelativeKey } from "../shared/paths";
 import { formatByteSize } from "../shared/format";
@@ -30,6 +30,7 @@ import type { ContextMenuTarget } from "../features/file-browser/contextMenuType
 import { EntryDetailsPanel } from "../features/file-browser/EntryDetailsPanel";
 import { PreviewPanel } from "../features/preview/PreviewPanel";
 import { MediaPreviewPanel } from "../features/preview/MediaPreviewPanel";
+import { SpreadsheetPreview } from "../features/preview/SpreadsheetPreview";
 import { getMediaPreviewKind } from "../features/preview/mediaTypes";
 import { SettingsPanel } from "../features/settings/SettingsPanel";
 import { WorkspaceSidebar, type SidebarView } from "../features/workspaces/WorkspaceSidebar";
@@ -644,6 +645,36 @@ export default function App() {
     return state.definitions.filter((tag) => ids.includes(tag.id));
   };
 
+  // AI 改动磁盘后自动刷新：文件变化刷当前目录，标签变化重载对应工作区
+  const aiRefreshTimer = useRef<number | null>(null);
+  const aiChangedHandler = useRef<(event: WorkspaceChanged) => void>(() => {});
+  aiChangedHandler.current = (event) => {
+    if (event.kind === "tags") {
+      const roots = [...new Set(event.paths.map((target) => findWorkspaceRoot(target)).filter(Boolean))];
+      for (const root of roots) {
+        void window.workspaceApi.loadTags(root)
+          .then((tags) => setTagsByWorkspace((current) => ({ ...current, [root]: tags })))
+          .catch(() => {});
+      }
+      return;
+    }
+    const relevant = event.paths.some((target) => activePath && (isPathInside(activePath, target) || isPathInside(target, activePath)));
+    if (!relevant) {
+      // 改动不在当前目录：至少让侧栏目录树重读一次
+      setTreeVersion((version) => version + 1);
+      return;
+    }
+    if (aiRefreshTimer.current !== null) window.clearTimeout(aiRefreshTimer.current);
+    aiRefreshTimer.current = window.setTimeout(() => {
+      aiRefreshTimer.current = null;
+      refreshCurrentView();
+    }, 250);
+  };
+  useEffect(() => window.workspaceApi.onWorkspaceChanged((event) => aiChangedHandler.current(event)), []);
+  useEffect(() => () => {
+    if (aiRefreshTimer.current !== null) window.clearTimeout(aiRefreshTimer.current);
+  }, []);
+
   const updateWorkspaceTags = (root: string, next: TagsState) => {
     setTagsByWorkspace((current) => ({ ...current, [root]: next }));
     void window.workspaceApi.saveTags(root, next).catch(() => {});
@@ -1182,6 +1213,8 @@ export default function App() {
               >
                 {panelEntry && (sidePanelMode === "details" ? (
                   <EntryDetailsPanel entry={panelEntry} isClosing={isPreviewClosing} onClose={closePreview} />
+                ) : mediaPreviewKind === "sheet" ? (
+                  <SpreadsheetPreview entry={panelEntry} isClosing={isPreviewClosing} onClose={closePreview} />
                 ) : mediaPreviewKind ? (
                   <MediaPreviewPanel
                     entry={panelEntry}

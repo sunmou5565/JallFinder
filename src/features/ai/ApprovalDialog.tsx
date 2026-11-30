@@ -24,6 +24,11 @@ export function ApprovalDialog({
     onOpenChange: (open) => { if (!open) decide(false); },
   });
 
+  // 目录旁边标出「空目录 / N 项」，避免误删非空目录
+  const items: { path: string; isDirectory: boolean; children?: number }[] = request.items?.length
+    ? request.items
+    : request.paths.map((path) => ({ path, isDirectory: false }));
+
   return (
     <Modal state={state}>
       <Modal.Backdrop variant="blur" isDismissable>
@@ -39,11 +44,35 @@ export function ApprovalDialog({
                 共 {request.paths.length} 项。永久删除不可恢复；移入回收站可从系统回收站还原。
               </p>
               <div className="max-h-40 overflow-auto rounded-md border border-[var(--jf-border)] bg-[var(--jf-surface-1)] p-2">
-                {request.paths.map((item) => (
-                  <p key={item} title={item} className="m-0 truncate font-mono text-[10px] leading-5 text-[var(--jf-fg-muted)]">
-                    {item}
-                  </p>
-                ))}
+                {items.map((item) => {
+                  const isEmptyDirectory = item.isDirectory && item.children === 0;
+                  const label = !item.isDirectory
+                    ? ""
+                    : isEmptyDirectory
+                      ? "空目录"
+                      : item.children === undefined || item.children < 0
+                        ? "目录"
+                        : `${item.children} 项`;
+                  return (
+                    <div key={item.path} className="flex items-center gap-2">
+                      <p title={item.path} className="m-0 min-w-0 flex-1 truncate font-mono text-[10px] leading-5 text-[var(--jf-fg-muted)]">
+                        {item.path}
+                      </p>
+                      {label && (
+                        <span
+                          className={
+                            isEmptyDirectory
+                              ? "shrink-0 rounded border border-[var(--jf-border)] px-1 py-px text-[9px] leading-3 text-[var(--jf-fg-faint)]"
+                              : "shrink-0 rounded border border-transparent bg-[var(--jf-warn-bg)] px-1 py-px text-[9px] leading-3 text-[var(--jf-warn)]"
+                          }
+                          title={isEmptyDirectory ? "目录是空的，删除不会丢失任何文件" : `目录里还有 ${item.children} 个直接子项`}
+                        >
+                          {label}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </Modal.Body>
             <Modal.Footer className="!mt-4 gap-2">

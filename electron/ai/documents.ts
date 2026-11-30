@@ -233,17 +233,17 @@ function columnIndex(reference: string): number {
   return value;
 }
 
-function textFromSheetXml(xml: string, shared: string[]): string {
-  const rows: string[] = [];
+function sheetRows(xml: string, shared: string[], maxRows = MAX_SHEET_ROWS, maxColumns = MAX_SHEET_COLUMNS): string[][] {
+  const rows: string[][] = [];
   const rowPattern = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
   let rowMatch: RegExpExecArray | null;
   while ((rowMatch = rowPattern.exec(xml)) !== null) {
-    if (rows.length >= MAX_SHEET_ROWS) break;
+    if (rows.length >= maxRows) break;
     const cells: string[] = [];
     const cellPattern = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let cellMatch: RegExpExecArray | null;
     while ((cellMatch = cellPattern.exec(rowMatch[1])) !== null) {
-      if (cells.length >= MAX_SHEET_COLUMNS) break;
+      if (cells.length >= maxColumns) break;
       const attributes = cellMatch[1] ?? "";
       const body = cellMatch[2] ?? "";
       const type = /\bt="([^"]*)"/.exec(attributes)?.[1] ?? "";
@@ -267,18 +267,69 @@ function textFromSheetXml(xml: string, shared: string[]): string {
       if (!value) {
         // 保留列位置，避免错列
         const index = reference ? columnIndex(reference) - 1 : cells.length;
-        while (cells.length < index && cells.length < MAX_SHEET_COLUMNS) cells.push("");
+        while (cells.length < index && cells.length < maxColumns) cells.push("");
         continue;
       }
       const index = reference ? columnIndex(reference) - 1 : cells.length;
-      const target = Math.min(Math.max(index, cells.length), MAX_SHEET_COLUMNS - 1);
+      const target = Math.min(Math.max(index, cells.length), maxColumns - 1);
       while (cells.length < target) cells.push("");
       cells[target] = value;
     }
     while (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
-    if (cells.length > 0) rows.push(cells.join("\t"));
+    if (cells.length > 0) rows.push(cells);
   }
-  return rows.join("\n");
+  return rows;
+}
+
+function textFromSheetXml(xml: string, shared: string[]): string {
+  return sheetRows(xml, shared).map((row) => row.join("\t")).join("\n");
+}
+
+/** 结构化读取表格（预览面板用）：每个工作表返回二维字符串数组 */
+export interface SheetTable {
+  name: string;
+  rows: string[][];
+}
+
+export async function readSpreadsheet(
+  target: string,
+  options: { maxRows?: number; maxColumns?: number } = {},
+): Promise<{ sheets: SheetTable[]; truncated: boolean }> {
+  if (documentKindOf(target) !== "xlsx") throw new Error("只支持预览 .xlsx / .xlsm 表格");
+  const stats = await fs.stat(target);
+  if (stats.size > MAX_DOC_BYTES) {
+    throw new Error(`表格过大（${Math.round(stats.size / 1024 / 1024)} MB），暂不支持预览`);
+  }
+  const maxRows = Math.max(1, Math.min(2000, options.maxRows ?? 500));
+  const maxColumns = Math.max(1, Math.min(80, options.maxColumns ?? 40));
+  const zip = openZip(await fs.readFile(target));
+  const shared = readSharedStrings(zip).items;
+  const sheets: SheetTable[] = [];
+  let truncated = false;
+  let cellBudget = 40000;
+
+  for (const sheet of resolveSheetTargets(zip)) {
+    const xml = readXml(zip, sheet.target);
+    if (!xml) continue;
+    const rows = sheetRows(xml, shared, maxRows + 1, maxColumns);
+    truncated = truncated || rows.length > maxRows || rows.some((row) => row.length > maxColumns);
+    const clipped = rows.slice(0, maxRows).map((row) => {
+      const cells = row.slice(0, maxColumns);
+      while (cells.length < Math.min(3, maxColumns)) cells.push("");
+      return cells;
+    });
+    const width = clipped.reduce((max, row) => Math.max(max, row.length), 0);
+    cellBudget -= clipped.length * width;
+    sheets.push({
+      name: sheet.name || sheet.target,
+      rows: clipped.map((row) => (row.length < width ? [...row, ...Array(width - row.length).fill("")] : row)),
+    });
+    if (cellBudget <= 0) {
+      truncated = true;
+      break;
+    }
+  }
+  return { sheets, truncated };
 }
 
 function resolveSheetTargets(zip: ZipArchive): { name: string; target: string }[] {

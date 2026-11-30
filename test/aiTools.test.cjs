@@ -28,7 +28,8 @@ require.cache["electron-stub"] = {
   },
 };
 
-const { executeTool, guardPath } = require("../dist-electron/ai/tools.js");
+const { executeTool, guardPath, planApprovals } = require("../dist-electron/ai/tools.js");
+const { TRASH_TOOL_NAME } = require("../dist-electron/ai/constants.js");
 
 let passed = 0;
 let failed = 0;
@@ -54,6 +55,20 @@ const call = (name, args) => ({ id: "t", name, arguments: args });
     check("guard rejects outside path", false);
   } catch { check("guard rejects outside path", true); }
   check("guard accepts inside path", guardPath(path.join(root, "a.txt"), workspaces) === path.resolve(root, "a.txt"));
+
+  // 审批清单：目录要带上「有几个子项」，空目录要能标出来
+  fs.mkdirSync(path.join(root, "empty-dir"));
+  fs.mkdirSync(path.join(root, "full-dir"));
+  fs.writeFileSync(path.join(root, "full-dir", "a.txt"), "x");
+  fs.writeFileSync(path.join(root, "full-dir", "b.txt"), "y");
+  const approval = await planApprovals([call(TRASH_TOOL_NAME, {
+    paths: [path.join(root, "empty-dir"), path.join(root, "full-dir"), path.join(root, "full-dir", "a.txt")],
+  })], workspaces);
+  const targetOf = (name) => approval.items.find((item) => item.path.endsWith(name));
+  check("approval items listed", approval.items.length === 3, String(approval.items.length));
+  check("empty directory marked", targetOf("empty-dir")?.isDirectory === true && targetOf("empty-dir")?.children === 0);
+  check("non-empty directory counted", targetOf("full-dir")?.children === 2, String(targetOf("full-dir")?.children));
+  check("file target not a directory", targetOf("a.txt")?.isDirectory === false);
 
   // 创建目录 + 文件
   const dirResult = await executeTool(call("create_entry", { path: path.join(root, "docs"), kind: "directory" }), workspaces, { deleteApproved: false });
@@ -202,7 +217,6 @@ const call = (name, args) => ({ id: "t", name, arguments: args });
   check("tag removed from list", afterDelete.ok && afterDelete.data.tags.length === 0, JSON.stringify(afterDelete.data));
 
   // 新增工具：file_info / edit_file / write_file / copy_entry / trash_entries / planApprovals
-  const { planApprovals } = require("../dist-electron/ai/tools.js");
   const editTarget = path.join(root, "edit-me.txt");
   fs.writeFileSync(editTarget, "第一行\n目标文本\n最后一行", "utf8");
 

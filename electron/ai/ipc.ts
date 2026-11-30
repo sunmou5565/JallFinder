@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { ipcMain, type WebContents } from "electron";
 import { aiStatusOf, getConfig } from "../config/store";
-import { AI_TOOL_DEFINITIONS, executeTool, guardPath, planApprovals, type ToolCallRequest } from "./tools";
+import { AI_TOOL_DEFINITIONS, executeTool, guardPath, planApprovals, type ApprovalPlan, type ToolCallRequest } from "./tools";
+import { DELETE_TOOL_NAME, TRASH_TOOL_NAME, WRITE_TOOL_NAME } from "./constants";
 import { readImageParts, type ImagePart } from "./vision";
 
 interface ChatMessage {
@@ -155,7 +156,7 @@ function summarizeTarget(args: Record<string, unknown>): string {
 }
 
 /** 向渲染层申请破坏性操作批准；超时或窗口已销毁视为拒绝 */
-function requestApproval(sender: WebContents, plan: { actionLabel: string; paths: string[] }): Promise<boolean> {
+function requestApproval(sender: WebContents, plan: ApprovalPlan): Promise<boolean> {
   if (sender.isDestroyed()) return Promise.resolve(false);
   const id = randomUUID();
   return new Promise<boolean>((resolve) => {
@@ -164,11 +165,47 @@ function requestApproval(sender: WebContents, plan: { actionLabel: string; paths
       resolve(allowed);
     };
     pendingApprovals.set(id, finish);
-    sender.send("ai:approval-request", { id, paths: plan.paths, actionLabel: plan.actionLabel });
+    sender.send("ai:approval-request", {
+      id,
+      paths: plan.paths,
+      items: plan.items,
+      actionLabel: plan.actionLabel,
+    });
     setTimeout(() => {
       if (pendingApprovals.has(id)) finish(false);
     }, APPROVAL_TIMEOUT_MS);
   });
+}
+
+/** 会改动磁盘的工具：执行完通知渲染层刷新目录 */
+const FILE_MUTATING_TOOLS = new Set([
+  "create_entry",
+  "move_entry",
+  "copy_entry",
+  WRITE_TOOL_NAME,
+  "edit_file",
+  TRASH_TOOL_NAME,
+  DELETE_TOOL_NAME,
+]);
+/** 只改标签的工具：执行完让渲染层重载标签 */
+const TAG_MUTATING_TOOLS = new Set(["create_tag", "update_tag", "delete_tag", "tag_files"]);
+
+/** 从工具参数里收集被改动的路径（源 / 目标 / 列表都要） */
+function changedPathsOf(args: Record<string, unknown>): string[] {
+  const collected: string[] = [];
+  for (const key of ["path", "source", "destination"] as const) {
+    const value = args[key];
+    if (typeof value === "string" && value) collected.push(value);
+  }
+  if (Array.isArray(args.paths)) {
+    for (const value of args.paths) if (typeof value === "string" && value) collected.push(value);
+  }
+  return [...new Set(collected)];
+}
+
+function emitWorkspaceChanged(sender: WebContents, kind: "files" | "tags", paths: string[]) {
+  if (paths.length === 0 || sender.isDestroyed()) return;
+  sender.send("workspace:changed", { kind, paths });
 }
 
 interface ApiChoiceMessage {
@@ -348,6 +385,12 @@ export function registerAiIpc() {
         injectedImages += usable.length;
         conversation.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(payload) });
         if (usable.length > 0) images.push({ label: summarizeTarget(call.arguments), parts: usable });
+        // 改动了磁盘：立刻通知渲染层刷新目录 / 标签，别让用户以为 AI 没干活
+        if (result.ok) {
+          const changed = changedPathsOf(call.arguments);
+          if (FILE_MUTATING_TOOLS.has(call.name)) emitWorkspaceChanged(sender, "files", changed);
+          else if (TAG_MUTATING_TOOLS.has(call.name)) emitWorkspaceChanged(sender, "tags", changed);
+        }
       }
 
       // 图片只能以用户消息的 image_url 部件回传（tool 消息只收文本）。

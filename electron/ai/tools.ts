@@ -673,9 +673,36 @@ async function deleteEntries(targets: string[], workspaces: Workspace[]) {
 }
 
 /** 破坏性操作清单：删除 / 移入回收站 / 覆盖已有文件，需要用户一次性确认 */
+export interface ApprovalTarget {
+  path: string;
+  isDirectory: boolean;
+  /** 目录的直接子项数量（读不到为 -1） */
+  children?: number;
+}
+
 export interface ApprovalPlan {
   actionLabel: string;
   paths: string[];
+  items: ApprovalTarget[];
+}
+
+/** 给审批弹窗准备「是不是空目录」这类信息 */
+async function describeTargets(paths: string[]): Promise<ApprovalTarget[]> {
+  const items: ApprovalTarget[] = [];
+  for (const target of paths) {
+    try {
+      const stats = await fs.lstat(target);
+      if (!stats.isDirectory()) {
+        items.push({ path: target, isDirectory: false });
+        continue;
+      }
+      const children = await fs.readdir(target).then((list) => list.length).catch(() => -1);
+      items.push({ path: target, isDirectory: true, children });
+    } catch {
+      items.push({ path: target, isDirectory: false });
+    }
+  }
+  return items;
 }
 
 export async function planApprovals(calls: ToolCallRequest[], workspaces: Workspace[]): Promise<ApprovalPlan | null> {
@@ -712,7 +739,8 @@ export async function planApprovals(calls: ToolCallRequest[], workspaces: Worksp
   }
 
   if (paths.length === 0) return null;
-  return { actionLabel: [...actions].join("、"), paths: [...new Set(paths)] };
+  const unique = [...new Set(paths)];
+  return { actionLabel: [...actions].join("、"), paths: unique, items: await describeTargets(unique) };
 }
 
 /** 兼容旧调用：只收集删除目标 */

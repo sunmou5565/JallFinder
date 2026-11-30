@@ -19,6 +19,8 @@ export interface ApprovalRequest {
   paths: string[];
   /** 操作类型描述，如「永久删除」「移入回收站」「覆盖写入」 */
   actionLabel: string;
+  /** 每个目标的形态（目录还会带子项数量，用来标记空目录） */
+  items?: { path: string; isDirectory: boolean; children?: number }[];
 }
 
 /** 工具调用过程事件（对话内展示） */
@@ -43,12 +45,14 @@ declare global {
       respondApproval: (id: string, allowed: boolean) => Promise<void>;
       onApprovalRequest: (listener: (request: ApprovalRequest) => void) => () => void;
       onToolEvent: (listener: (event: ToolEvent) => void) => () => void;
+      onWorkspaceChanged: (listener: (event: import("./shared/types").WorkspaceChanged) => void) => () => void;
       onAiChanged: (listener: (status: AiStatus) => void) => () => void;
       pickWorkspace: () => Promise<string | null>;
       readDirectory: (directoryPath: string) => Promise<WorkspaceEntry[]>;
       searchWorkspace: (rootPath: string, query: string, mode: import("./shared/types").SearchMode) => Promise<WorkspaceSearchResult>;
       getThumbnail: (filePath: string) => Promise<string | null>;
       readTextFile: (filePath: string) => Promise<TextPreviewResult>;
+      readSheet: (filePath: string) => Promise<import("./shared/types").SheetPreview>;
       getMediaUrl: (filePath: string) => Promise<string>;
       mediaInfo: (filePath: string) => Promise<import("./shared/types").MediaInfo | null>;
       readDocxFile: (filePath: string) => Promise<Uint8Array>;

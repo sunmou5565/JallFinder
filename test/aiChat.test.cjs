@@ -95,6 +95,23 @@ function startServer() {
         send(400, { error: { message: "invalid request payload" } });
         return;
       }
+      if (state.mode === "mutate") {
+        state.mutateStep = (state.mutateStep ?? 0) + 1;
+        if (state.mutateStep === 1) {
+          send(200, {
+            choices: [{
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [toolCall("make_1", "create_entry", { path: path.join(WORKSPACE, "新建文件.txt"), kind: "file", content: "hi" })],
+              },
+            }],
+          });
+          return;
+        }
+        send(200, { choices: [{ message: { role: "assistant", content: "建好了" } }] });
+        return;
+      }
       if (state.mode === "loop") {
         state.loopStep = (state.loopStep ?? 0) + 1;
         if (!parsed.tools) {
@@ -314,6 +331,19 @@ async function main() {
   );
 
   console.log("工具步数上限与图片预算");
+  console.log("磁盘改动广播");
+  state.mode = "mutate";
+  const eventsBefore = toolEvents.length;
+  const mutateAnswer = await chat({ sender }, [{ role: "user", content: "建一个文件" }], undefined);
+  check("mutate answer", mutateAnswer.content === "建好了", mutateAnswer.content);
+  check("file created on disk", fs.existsSync(path.join(WORKSPACE, "新建文件.txt")));
+  const changedEvents = toolEvents.slice(eventsBefore).filter((event) => event.channel === "workspace:changed");
+  check(
+    "workspace change broadcast",
+    changedEvents.some((event) => event.payload.kind === "files" && event.payload.paths.some((item) => item.endsWith("新建文件.txt"))),
+    JSON.stringify(changedEvents),
+  );
+
   state.mode = "loop";
   const loopStart = state.requests.length;
   const loopAnswer = await chat({ sender }, [{ role: "user", content: "把整个素材库整理一遍" }], undefined);

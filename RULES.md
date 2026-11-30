@@ -84,7 +84,9 @@ Vite 用 `build.rolldownOptions.input` 打两个 HTML：`index.html`（主窗）
 `ai:status`（invoke，返回 `{ configured, model, reasoning }`，不含密钥）`ai:chat`（invoke，主进程代理 OpenAI 兼容 `/chat/completions`，可带档位 id）
 `ai:changed`（send，AI 配置变更后广播公开状态给所有窗口）
 `tags:load` `tags:save`（invoke，读写 `<工作区根>/.jallfinder/tags.yaml`）
-`ai:approval-response`（invoke，渲染层回应删除审批）`ai:approval-request`（send，主进程请求删除审批）
+`ai:approval-response`（invoke，渲染层回应删除审批）`ai:approval-request`（send，主进程请求删除审批，带 `items[]`：每个目标是文件还是目录、目录有几个子项，用来标记空目录）
+`workspace:changed`（send，AI 改动磁盘后广播 `{ kind: "files" | "tags", paths }`；渲染层据此刷新当前目录 / 重载标签）
+`workspace:read-sheet`（invoke，返回 `{ sheets: [{ name, rows }], truncated }` 给表格预览）
 
 ## 4. 设计原则（硬性约束，按优先级）
 
@@ -156,7 +158,7 @@ node ~/.dsh/skills/heroui-react/scripts/get_docs.mjs /docs/react/getting-started
   - 格式识别覆盖 braw / r3d / mxf / aep / prproj / drp / fcpxml / cube 等，工程类用 Box 图标
   - 字幕与剪辑清单（srt / ass / vtt / edl / fcpxml / otio）可直接文本预览
 - 递归搜索：三种模式（设置切换）——`*`/`?` 通配、正则、**高级搜索**（字段过滤表达式；字段 name/type/path/tag/size/modified/dir，比较 == != > >= < <= contains matches，组合 && || ! 与括号；**name/type/path/tag 的值必须用单引号或双引号括起来**，如 `type=='png'`、`tag=='重要'`；size 带 KB/MB/GB 单位，modified 支持日期与 7d/24h 相对时间；matches 支持正则字面量 `/…/flags`）。250ms 防抖，限额 500 结果 / 25000 目录；语法帮助在设置窗「搜索模式」旁的问号悬浮提示中
-- 预览：文本/代码（Monaco 只读，2MB 上限）、图片（缩放+拖动，缩略图 8MB 上限）、视频/音频（倍速）、PDF（翻页/缩放/适合宽度）、DOCX（mammoth→iframe）、HTML/SVG/MD 渲染/源码切换（iframe sandbox + DOMPurify + CSP `default-src 'none'`）
+- 预览：文本/代码（Monaco 只读，2MB 上限）、图片（缩放+拖动，缩略图 8MB 上限）、视频/音频（倍速）、PDF（翻页/缩放/适合宽度）、DOCX（mammoth→iframe）、XLSX（自研解析→表格，可切工作表）、HTML/SVG/MD 渲染/源码切换（iframe sandbox + DOMPurify + CSP `default-src 'none'`）。其它二进制文档（doc/ppt/odt/epub/xls…）在文本预览里自动退回「正文提取」结果，不再抛「这不是文本文件」
 - **文本预览不靠扩展名白名单**：`workspace:read-text-file` 读前 64KB 按内容嗅探（`electron/workspace/textSniff.ts`）——含 NUL 或控制字符占比 >2% 判为二进制，其余按文本返回。因此 `.gitattributes`、`LICENSE`、`Makefile` 这类没有扩展名的文件也能直接预览；GBK 文本不会被误判（不强制 UTF-8）。渲染层对「非媒体文件」一律先按文本尝试，语言取 `languageByExtension` 或 `plaintext`
 - 详细信息面板、**外观（明暗模式 × 颜色主题两个独立维度）**、Acrylic 半透明窗体、窗体透明度（50%–100%，即时生效）、状态栏
 - **外观系统 = 明暗模式 × 颜色主题**（两个正交维度，配置字段 `settings.mode` / `settings.accent`）：

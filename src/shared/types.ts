@@ -22,6 +22,23 @@ export interface TextPreviewResult {
   totalBytes: number;
 }
 
+/** 表格预览：每个工作表一张二维表 */
+export interface SheetTable {
+  name: string;
+  rows: string[][];
+}
+
+export interface SheetPreview {
+  sheets: SheetTable[];
+  truncated: boolean;
+}
+
+/** 主进程通知：AI 改动了磁盘（文件或标签），渲染层据此刷新 */
+export interface WorkspaceChanged {
+  kind: "files" | "tags";
+  paths: string[];
+}
+
 export type SearchMode = "wildcard" | "regex" | "advanced";
 
 /** 明暗模式 */

@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const zlib = require("node:zlib");
 
-const { extractDocumentText, documentKindOf, isDocumentFile, textFromMarkup, parsePageRange } = require("../dist-electron/ai/documents.js");
+const { extractDocumentText, documentKindOf, isDocumentFile, textFromMarkup, parsePageRange, readSpreadsheet } = require("../dist-electron/ai/documents.js");
 const { openZip } = require("../dist-electron/ai/zip.js");
 const { openCompoundFile } = require("../dist-electron/ai/cfb.js");
 const { listArchive } = require("../dist-electron/ai/archives.js");
@@ -355,6 +355,14 @@ async function main() {
   check("xlsx shared string", xlsx.text.includes("场次") && xlsx.text.includes("镜头"), xlsx.text);
   check("xlsx inline string", xlsx.text.includes("近景"), xlsx.text);
   check("xlsx numeric + bool", xlsx.text.includes("12") && xlsx.text.includes("TRUE"), xlsx.text);
+
+  // 结构化表格（预览面板用）
+  const table = await readSpreadsheet(xlsxPath);
+  check("sheet table names", table.sheets.length === 1 && table.sheets[0].name === "通告", JSON.stringify(table.sheets.map((sheet) => sheet.name)));
+  check("sheet header row", JSON.stringify(table.sheets[0].rows[0]) === JSON.stringify(["场次", "镜头", "备注"]), JSON.stringify(table.sheets[0].rows[0]));
+  check("sheet body row", JSON.stringify(table.sheets[0].rows[1]) === JSON.stringify(["12", "近景", "备注"]), JSON.stringify(table.sheets[0].rows[1]));
+  check("sheet third row keeps columns", table.sheets[0].rows[2]?.[2] === "TRUE", JSON.stringify(table.sheets[0].rows[2]));
+  check("sheet truncation flag", table.truncated === false);
 
   const pptxPath = path.join(root, "提案.pptx");
   fs.writeFileSync(pptxPath, writeZip(PPTX_ENTRIES));
