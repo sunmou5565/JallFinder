@@ -91,6 +91,23 @@ function startServer() {
         send(400, { error: { message: "invalid request payload" } });
         return;
       }
+      if (state.mode === "batch") {
+        state.batchStep = (state.batchStep ?? 0) + 1;
+        if (state.batchStep === 1) {
+          send(200, {
+            choices: [{
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [toolCall("call_v1", "view_image", { path: PNG_PATH }), toolCall("call_v2", "view_image", { path: PNG_PATH })],
+              },
+            }],
+          });
+          return;
+        }
+        send(200, { choices: [{ message: { role: "assistant", content: "两张都看了" } }] });
+        return;
+      }
       const step = state.requests.length;
       if (step === 1) {
         send(200, { choices: [{ message: { role: "assistant", content: "", tool_calls: [toolCall("call_1", "view_image", { path: PNG_PATH })] } }] });
@@ -238,6 +255,22 @@ async function main() {
     plainError = cause.message;
   }
   check("plain 400 stays generic", plainError.includes("HTTP 400") && !plainError.includes("不接受图片"), plainError);
+
+  console.log("一批多个工具调用时的消息顺序");
+  state.mode = "batch";
+  const batchStart = state.requests.length;
+  const batchAnswer = await chat({ sender }, [{ role: "user", content: "看看这两张" }], undefined);
+  check("batch answer", batchAnswer === "两张都看了", batchAnswer);
+
+  const batchMessages = state.requests[batchStart + 1].messages;
+  const assistantIndex = batchMessages.findIndex((message) => Array.isArray(message.tool_calls) && message.tool_calls.length === 2);
+  const after = batchMessages.slice(assistantIndex + 1, assistantIndex + 5);
+  check("all tool messages stay contiguous", after[0]?.role === "tool" && after[1]?.role === "tool", after.map((m) => m.role).join(","));
+  check(
+    "image message follows the whole batch",
+    after[2]?.role === "user" && (after[2].content ?? []).filter((part) => part?.type === "image_url").length === 2,
+    JSON.stringify(after[2]?.content?.length),
+  );
 
   server.close();
   fs.rmSync(ROOT, { recursive: true, force: true });

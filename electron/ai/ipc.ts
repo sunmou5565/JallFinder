@@ -210,8 +210,9 @@ async function callChatApi(ai: { apiKey: string; baseUrl: string; model: string 
       // 读取失败只保留状态码
     }
     const hint = response.status === 401 ? "API Key 无效或已过期" : response.status === 404 ? "Base URL 或模型名称不正确" : "请求失败";
-    if (containsImageParts(messages)) {
-      throw new Error(`当前模型「${ai.model}」不接受图片输入（HTTP ${response.status}），请在「设置 → AI」换成支持视觉的模型后再试。服务端说明：${detail.slice(0, 200) || "无"}`);
+    // 只有服务端明确说「图片/视觉相关」时才提示换模型，其它 400 原样透出，避免误判
+    if (response.status === 400 && containsImageParts(messages) && /image|vision|multimodal|image_url/i.test(detail)) {
+      throw new Error(`当前模型「${ai.model}」不接受图片输入，请在「设置 → AI」换成支持视觉的模型后再试。服务端说明：${detail.slice(0, 200)}`);
     }
     throw new Error(`${hint}（HTTP ${response.status}）${detail ? `：${detail.slice(0, 300)}` : ""}`);
   }
@@ -291,6 +292,8 @@ export function registerAiIpc() {
       const approvalPlan = await planApprovals(parsed, workspaces);
       const approved = approvalPlan ? await requestApproval(sender, approvalPlan) : false;
 
+      const images: { label: string; parts: ImagePart[] }[] = [];
+
       for (const call of parsed) {
         emitToolEvent(sender, { id: call.id, name: call.name, phase: "start", target: summarizeTarget(call.arguments) });
         const result = await executeTool(call, workspaces, { deleteApproved: approved, defaultRoot: config.activePath });
@@ -307,17 +310,21 @@ export function registerAiIpc() {
           tool_call_id: call.id,
           content: JSON.stringify(result.ok ? { ok: true, result: result.data } : { ok: false, error: result.error }),
         });
-        // 图片只能以用户消息的 image_url 部件回传给模型（工具消息仅支持文本）
         if (result.ok && result.images && result.images.length > 0) {
-          const imageParts: ImagePart[] = result.images;
-          conversation.push({
-            role: "user",
-            content: [
-              { type: "text", text: `上面工具的图片内容（${summarizeTarget(call.arguments)}）：` },
-              ...imageParts,
-            ],
-          });
+          images.push({ label: summarizeTarget(call.arguments), parts: result.images });
         }
+      }
+
+      // 图片只能以用户消息的 image_url 部件回传（tool 消息只收文本）。
+      // 必须等这一批 tool 消息全部就位后再插，否则 tool_calls 与 tool 消息不再连续，服务端会直接 400。
+      if (images.length > 0) {
+        conversation.push({
+          role: "user",
+          content: [
+            { type: "text", text: `以下是刚才查看的图片：${images.map((entry) => entry.label).join("、")}` },
+            ...images.flatMap((entry) => entry.parts),
+          ],
+        });
       }
     }
 
