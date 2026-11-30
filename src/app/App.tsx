@@ -978,6 +978,7 @@ export default function App() {
 
   // ---------- 拖放：系统拖入 / 内部拖到文件夹与面包屑 ----------
   const [isExternalDropActive, setIsExternalDropActive] = useState(false);
+  const [dropModifier, setDropModifier] = useState<"copy" | "move">("copy");
   const [dropCrumbPath, setDropCrumbPath] = useState("");
 
   const handleDropInto = async (targetDirectory: string, event: ReactDragEvent<HTMLElement>) => {
@@ -1023,6 +1024,7 @@ export default function App() {
     const onEnter = (event: DragEvent) => {
       if (!isFileDrag(event)) return;
       depth += 1;
+      setDropModifier(event.shiftKey ? "move" : "copy");
       setIsExternalDropActive(true);
     };
     const onLeave = (event: DragEvent) => {
@@ -1034,6 +1036,7 @@ export default function App() {
       if (!isFileDrag(event)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = event.shiftKey ? "move" : "copy";
+      setDropModifier(event.shiftKey ? "move" : "copy");
     };
     const onDrop = () => {
       depth = 0;
@@ -1292,9 +1295,14 @@ export default function App() {
                 <div className="relative h-full min-h-0">
                   {fileGrid}
                   {isExternalDropActive && (
-                    <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-[var(--jf-accent)] bg-[var(--jf-surface-1)]/95 text-[12px] text-[var(--jf-fg)]">
-                      <span>松开即可复制到「{activePath ? leafName(activePath) : "当前目录"}」</span>
-                      <span className="text-[10px] text-[var(--jf-fg-muted)]">按住 Shift 改为移动</span>
+                    <div className="pointer-events-none absolute top-2.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--jf-accent-border)] bg-[var(--jf-overlay)] px-3 py-1.5 text-[11px] whitespace-nowrap text-[var(--jf-fg)] shadow-[0_8px_24px_rgba(0,0,0,0.28)]">
+                      <span className="size-1.5 shrink-0 rounded-full bg-[var(--jf-accent)]" />
+                      <span>
+                        松开{dropModifier === "move" ? "移动" : "复制"}到「{activePath ? leafName(activePath) : "当前目录"}」
+                      </span>
+                      <span className="text-[10px] text-[var(--jf-fg-faint)]">
+                        {dropModifier === "move" ? "松开 Shift 改复制" : "按住 Shift 改移动"}
+                      </span>
                     </div>
                   )}
                 </div>
