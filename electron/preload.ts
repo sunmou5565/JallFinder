@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld("workspaceApi", {
   loadTags: (workspaceRoot: string): Promise<TagsShape> => ipcRenderer.invoke("tags:load", workspaceRoot),
   saveTags: (workspaceRoot: string, tags: unknown): Promise<TagsShape> => ipcRenderer.invoke("tags:save", workspaceRoot, tags),
   aiStatus: (): Promise<AiStatusShape> => ipcRenderer.invoke("ai:status"),
-  chatWithAi: (messages: ChatMessageShape[], reasoningLevel?: string): Promise<string> =>
+  chatWithAi: (messages: ChatMessageShape[], reasoningLevel?: string): Promise<AiChatResultShape> =>
     ipcRenderer.invoke("ai:chat", messages, reasoningLevel),
   respondApproval: (id: string, allowed: boolean): Promise<void> =>
     ipcRenderer.invoke("ai:approval-response", id, allowed),
@@ -134,6 +134,7 @@ interface AiSettingsShape {
   apiKey: string;
   baseUrl: string;
   model: string;
+  maxToolSteps: number;
   reasoning: ReasoningShape;
 }
 
@@ -153,6 +154,13 @@ interface ChatMessageShape {
   role: "system" | "user" | "assistant";
   content: string;
   attachments?: string[];
+}
+
+interface AiChatResultShape {
+  content: string;
+  tokensPerSecond: number;
+  completionTokens: number;
+  elapsedMs: number;
 }
 
 interface ApprovalRequestShape {

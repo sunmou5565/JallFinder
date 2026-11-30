@@ -16,12 +16,20 @@ const MAX_TOTAL_CHARS = 60000;
 const MAX_ATTACHMENTS = 6;
 const MAX_IMAGES_PER_REQUEST = 10;
 const REQUEST_TIMEOUT_MS = 120000;
-/** 单轮最多跑多少步工具（每步 = 一次 API 请求） */
-const MAX_TOOL_STEPS = 40;
+/** 单轮最多跑多少步工具（每步 = 一次 API 请求）；实际值来自设置，这里只是兜底 */
+const DEFAULT_TOOL_STEPS = 40;
 /** 单轮最多把多少张图片塞回模型（防止上下文爆掉） */
 const MAX_TOOL_IMAGES = 12;
-/** 单轮总耗时上限：到点后不再调工具，直接收尾（40 步 × 一次十来秒，留足整理类任务的余量） */
-const MAX_TURN_MS = 10 * 60 * 1000;
+/** 单轮总时长：按步数放宽，保底 5 分钟、最多 1 小时 */
+const MIN_TURN_MS = 5 * 60 * 1000;
+const MAX_TURN_MS = 60 * 60 * 1000;
+const TURN_MS_PER_STEP = 30 * 1000;
+
+/** 输出速度：按整次请求耗时算（含首字等待），保留一位小数 */
+function tokensPerSecondOf(tokens: number, elapsedMs: number) {
+  if (!Number.isFinite(tokens) || tokens <= 0 || elapsedMs <= 0) return 0;
+  return Math.round((tokens * 1000) / elapsedMs * 10) / 10;
+}
 const APPROVAL_TIMEOUT_MS = 180000;
 
 /** 待用户批准的删除请求 */
@@ -194,6 +202,7 @@ async function callChatApi(
   }
   if (reasoningEffort) body.reasoning_effort = reasoningEffort;
 
+  const startedAt = Date.now();
   let response: Response;
   try {
     response = await fetch(buildEndpoint(ai.baseUrl), {
@@ -235,9 +244,12 @@ async function callChatApi(
   } catch {
     throw new Error("服务端返回的内容不是有效 JSON");
   }
+  const elapsedMs = Date.now() - startedAt;
   const message = (data as { choices?: { message?: ApiChoiceMessage }[] })?.choices?.[0]?.message;
   if (!message) throw new Error("模型没有返回内容");
-  return message;
+  const usage = (data as { usage?: { completion_tokens?: number; output_tokens?: number } }).usage;
+  const completionTokens = Number(usage?.completion_tokens ?? usage?.output_tokens ?? 0);
+  return { message, completionTokens: Number.isFinite(completionTokens) ? completionTokens : 0, elapsedMs };
 }
 
 export function registerAiIpc() {
@@ -272,16 +284,18 @@ export function registerAiIpc() {
 
     const sender = event.sender;
     const startedAt = Date.now();
+    const maxToolSteps = Math.max(1, Math.min(500, Math.round(ai.maxToolSteps || DEFAULT_TOOL_STEPS)));
+    const turnBudgetMs = Math.min(MAX_TURN_MS, Math.max(MIN_TURN_MS, maxToolSteps * TURN_MS_PER_STEP));
     let injectedImages = 0;
 
-    for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
-      const message = await callChatApi(ai, conversation, reasoningEffort);
+    for (let step = 0; step < maxToolSteps; step += 1) {
+      const { message, completionTokens, elapsedMs } = await callChatApi(ai, conversation, reasoningEffort);
       const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
 
       if (toolCalls.length === 0) {
         const content = message.content;
         if (typeof content !== "string" || content.trim() === "") throw new Error("模型没有返回内容");
-        return content;
+        return { content, tokensPerSecond: tokensPerSecondOf(completionTokens, elapsedMs), completionTokens, elapsedMs };
       }
 
       // 保留 assistant 的 tool_calls 消息，后续 tool 结果以此配对
@@ -348,7 +362,7 @@ export function registerAiIpc() {
         });
       }
 
-      if (Date.now() - startedAt > MAX_TURN_MS) break;
+      if (Date.now() - startedAt > turnBudgetMs) break;
     }
 
     // 到达步数 / 时间上限：不让模型继续调工具，改成基于已有信息收尾，而不是直接报错
@@ -360,11 +374,18 @@ export function registerAiIpc() {
           content: "本轮工具调用已达上限。请不要再调用工具，直接基于已经查到的信息给出结论、已完成的部分，以及还需要我确认或继续的事项。",
         },
       ], reasoningEffort, { useTools: false });
-      const content = typeof summary.content === "string" ? summary.content.trim() : "";
-      if (content) return content;
+      const content = typeof summary.message.content === "string" ? summary.message.content.trim() : "";
+      if (content) {
+        return {
+          content,
+          tokensPerSecond: tokensPerSecondOf(summary.completionTokens, summary.elapsedMs),
+          completionTokens: summary.completionTokens,
+          elapsedMs: summary.elapsedMs,
+        };
+      }
     } catch {
       // 收尾请求失败时退回下面的兜底文案
     }
-    throw new Error(`工具调用次数过多（上限 ${MAX_TOOL_STEPS} 步），本轮先停在这里。可以让我继续，或者把任务拆成几件小事。`);
+    throw new Error(`工具调用次数过多（上限 ${maxToolSteps} 步），本轮先停在这里。可以让我继续，或者把任务拆成几件小事。`);
   });
 }

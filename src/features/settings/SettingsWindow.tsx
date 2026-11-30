@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button, Input, Slider, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { Bot, Eye, EyeOff, Monitor, Search, X } from "lucide-react";
 import type { AiSettings, AppSettings, SearchMode } from "../../shared/types";
-import { DEFAULT_AI_SETTINGS, DEFAULT_SETTINGS, MIN_WINDOW_OPACITY } from "../../shared/constants";
+import { DEFAULT_AI_SETTINGS, DEFAULT_SETTINGS, MAX_TOOL_STEPS, MIN_TOOL_STEPS, MIN_WINDOW_OPACITY } from "../../shared/constants";
 import { ACCENT_OPTIONS, applyThemeToDocument, MODE_OPTIONS, resolveAppearance } from "../../shared/theme";
 import { FieldLabel, HelpHint, SettingRow } from "./primitives";
 import { ReasoningLevels } from "./ReasoningLevels";
@@ -36,6 +36,8 @@ const optionButtonClass = (selected: boolean) => selected
 export function SettingsWindow() {
   const [settings, setSettings] = useState<AppSettings>({ ...DEFAULT_SETTINGS });
   const [ai, setAi] = useState<AiSettings>(() => structuredClone(DEFAULT_AI_SETTINGS));
+  // 工具调用上限用文本态保存，允许中途清空重输，失焦时再夹到合法区间
+  const [toolStepsText, setToolStepsText] = useState(String(DEFAULT_AI_SETTINGS.maxToolSteps));
   const [category, setCategory] = useState<Category>("appearance");
   const [showApiKey, setShowApiKey] = useState(false);
   const [systemPrefersDark, setSystemPrefersDark] = useState(
@@ -53,6 +55,7 @@ export function SettingsWindow() {
       if (cancelled) return;
       setSettings(config.settings);
       setAi(config.ai);
+      setToolStepsText(String(config.ai.maxToolSteps ?? DEFAULT_AI_SETTINGS.maxToolSteps));
       setAiBaseline(structuredClone(config.ai));
     }).catch(() => {
       // 读取失败保持默认值
@@ -92,6 +95,7 @@ export function SettingsWindow() {
   const resetAi = () => {
     if (!aiBaseline) return;
     setAi(structuredClone(aiBaseline));
+    setToolStepsText(String(aiBaseline.maxToolSteps));
     setSaveMessage("");
   };
 
@@ -298,6 +302,35 @@ export function SettingsWindow() {
                   onChange={(event) => setAi({ ...ai, model: event.target.value })}
                   variant="secondary"
                   placeholder="gpt-4o-mini"
+                  className="mt-2 !text-[12px]"
+                />
+              </div>
+
+              <div>
+                <FieldLabel title="工具调用上限" hint={`单轮对话最多调用多少次工具，${MIN_TOOL_STEPS}–${MAX_TOOL_STEPS} 步。每步 = 一次模型请求，模型并行调用多个工具算一步；到上限后会停止执行工具并给出阶段结论`} />
+                <Input
+                  aria-label="工具调用上限"
+                  fullWidth
+                  inputMode="numeric"
+                  value={toolStepsText}
+                  onChange={(event) => {
+                    const raw = event.target.value.replace(/[^\d]/g, "").slice(0, 3);
+                    setToolStepsText(raw);
+                    const value = Number(raw);
+                    if (raw !== "" && Number.isFinite(value)) {
+                      setAi({ ...ai, maxToolSteps: Math.min(MAX_TOOL_STEPS, Math.max(MIN_TOOL_STEPS, value)) });
+                    }
+                  }}
+                  onBlur={() => {
+                    const value = Number(toolStepsText);
+                    const normalized = toolStepsText !== "" && Number.isFinite(value)
+                      ? Math.min(MAX_TOOL_STEPS, Math.max(MIN_TOOL_STEPS, Math.round(value)))
+                      : DEFAULT_AI_SETTINGS.maxToolSteps;
+                    setToolStepsText(String(normalized));
+                    setAi({ ...ai, maxToolSteps: normalized });
+                  }}
+                  variant="secondary"
+                  placeholder={String(DEFAULT_AI_SETTINGS.maxToolSteps)}
                   className="mt-2 !text-[12px]"
                 />
               </div>

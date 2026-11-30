@@ -80,8 +80,12 @@ function startServer() {
       }
       state.requests.push(parsed);
       const send = (status, payload) => {
+        // 只给「正常回答」补 usage，模拟真实服务端返回的 token 统计
+        const body = payload?.choices && !payload.usage
+          ? { ...payload, usage: { prompt_tokens: 100, completion_tokens: 240 } }
+          : payload;
         response.writeHead(status, { "Content-Type": "application/json" });
-        response.end(JSON.stringify(payload));
+        response.end(JSON.stringify(body));
       };
       if (state.mode === "vision-error") {
         send(400, { error: { message: "image input is not supported by this model" } });
@@ -176,6 +180,7 @@ ai:
   apiKey: test-key
   baseUrl: ${baseUrl}
   model: mock-vision
+  maxToolSteps: 20
   reasoning:
     enabled: true
     levels:
@@ -215,7 +220,9 @@ async function main() {
 
   console.log("对话 + 图片 + 文档");
   const answer = await chat({ sender }, [{ role: "user", content: "看看这张海报", attachments: [PNG_PATH] }], "low");
-  check("final answer", answer === "看完了", answer);
+  check("final answer", answer.content === "看完了", answer.content);
+  check("return shape carries usage", answer.completionTokens === 240 && answer.elapsedMs > 0, JSON.stringify(answer));
+  check("tokens per second computed", answer.tokensPerSecond > 0 && Number.isFinite(answer.tokensPerSecond), String(answer.tokensPerSecond));
 
   const first = state.requests[0];
   check("tools include view_image", first.tools.some((tool) => tool.function.name === "view_image"));
@@ -250,7 +257,7 @@ async function main() {
   console.log("附件边界");
   const outside = path.join(os.tmpdir(), "jf-chat-outside.png");
   const fallback = await chat({ sender }, [{ role: "user", content: "看这张", attachments: [outside] }], undefined);
-  check("outside attachment degrades to text", fallback === "看完了");
+  check("outside attachment degrades to text", fallback.content === "看完了");
   const fallbackUser = state.requests[3].messages.find((message) => message.role === "user");
   check("outside attachment noted", typeof fallbackUser.content === "string" && fallbackUser.content.includes("附件未能添加"), JSON.stringify(fallbackUser.content));
 
@@ -294,7 +301,7 @@ async function main() {
   state.mode = "batch";
   const batchStart = state.requests.length;
   const batchAnswer = await chat({ sender }, [{ role: "user", content: "看看这两张" }], undefined);
-  check("batch answer", batchAnswer === "两张都看了", batchAnswer);
+  check("batch answer", batchAnswer.content === "两张都看了", batchAnswer.content);
 
   const batchMessages = state.requests[batchStart + 1].messages;
   const assistantIndex = batchMessages.findIndex((message) => Array.isArray(message.tool_calls) && message.tool_calls.length === 2);
@@ -310,9 +317,9 @@ async function main() {
   state.mode = "loop";
   const loopStart = state.requests.length;
   const loopAnswer = await chat({ sender }, [{ role: "user", content: "把整个素材库整理一遍" }], undefined);
-  check("limit returns a summary instead of an error", loopAnswer === "已到上限，先汇总到这里", loopAnswer);
+  check("limit returns a summary instead of an error", loopAnswer.content === "已到上限，先汇总到这里", loopAnswer.content);
   const loopRequests = state.requests.slice(loopStart);
-  check("tool steps capped at 40", loopRequests.length === 41, String(loopRequests.length));
+  check("tool steps follow configured limit (20)", loopRequests.length === 21, String(loopRequests.length));
   const summaryBody = loopRequests[loopRequests.length - 1];
   check("summary request sends no tools", summaryBody.tools === undefined && summaryBody.tool_choice === undefined, JSON.stringify(Object.keys(summaryBody)));
   check("summary prompt explains the limit", String(summaryBody.messages[summaryBody.messages.length - 1].content).includes("上限"));
@@ -320,7 +327,7 @@ async function main() {
   state.mode = "images";
   const imgStart = state.requests.length;
   const imgAnswer = await chat({ sender }, [{ role: "user", content: "看看这些图" }], undefined);
-  check("image run finishes", imgAnswer === "够了", imgAnswer);
+  check("image run finishes", imgAnswer.content === "够了", imgAnswer.content);
   const imgRequest = state.requests[state.requests.length - 1];
   const imageParts = imgRequest.messages
     .flatMap((message) => (Array.isArray(message.content) ? message.content : []))

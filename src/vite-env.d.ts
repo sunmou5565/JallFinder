@@ -39,7 +39,7 @@ declare global {
       loadTags: (workspaceRoot: string) => Promise<TagsState>;
       saveTags: (workspaceRoot: string, tags: TagsState) => Promise<TagsState>;
       aiStatus: () => Promise<AiStatus>;
-      chatWithAi: (messages: ChatMessage[], reasoningLevel?: string) => Promise<string>;
+      chatWithAi: (messages: ChatMessage[], reasoningLevel?: string) => Promise<import("./shared/types").AiChatResult>;
       respondApproval: (id: string, allowed: boolean) => Promise<void>;
       onApprovalRequest: (listener: (request: ApprovalRequest) => void) => () => void;
       onToolEvent: (listener: (event: ToolEvent) => void) => () => void;

@@ -31,7 +31,7 @@ const TOOL_LABELS: Record<string, string> = {
 
 type ChatEntry =
   | { kind: "user"; content: string; attachments?: string[] }
-  | { kind: "assistant"; content: string }
+  | { kind: "assistant"; content: string; tokensPerSecond?: number }
   | { kind: "tool"; id: string; name: string; target: string; phase: "start" | "end"; ok?: boolean; error?: string };
 
 /** 去掉 Electron invoke 包装后保留真实错误文案 */
@@ -183,7 +183,11 @@ export function AiChatPanel({ selectedEntries = [] }: { selectedEntries?: Worksp
     setIsPending(true);
     try {
       const reply = await window.workspaceApi.chatWithAi(payload, reasoningLevel || undefined);
-      setEntries((current) => [...current, { kind: "assistant", content: reply }]);
+      setEntries((current) => [...current, {
+        kind: "assistant",
+        content: reply.content,
+        tokensPerSecond: reply.tokensPerSecond,
+      }]);
     } catch (cause) {
       setError(cleanErrorMessage(cause, "请求失败"));
     } finally {
@@ -283,6 +287,14 @@ export function AiChatPanel({ selectedEntries = [] }: { selectedEntries?: Worksp
                 {entry.kind === "assistant"
                   ? <MarkdownMessage text={entry.content} />
                   : entry.content || (files.length > 0 ? <span className="text-[var(--jf-fg-muted)]">（仅图片）</span> : null)}
+                {entry.kind === "assistant" && entry.tokensPerSecond ? (
+                  <div
+                    className="mt-0.5 text-right text-[9px] leading-3 tabular-nums text-[var(--jf-fg-faint)] opacity-70"
+                    title={`输出 ${Math.round(entry.tokensPerSecond)} token/秒（按整次请求耗时计算，含思考与首字等待）`}
+                  >
+                    {Math.round(entry.tokensPerSecond)} tok/s
+                  </div>
+                ) : null}
                 {files.length > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {files.map((filePath) => (

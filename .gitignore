@@ -1,4 +1,4 @@
-﻿# ---------- 依赖与构建产物 ----------
+# ---------- 依赖与构建产物 ----------
 node_modules/
 dist/
 dist-electron/
@@ -6,7 +6,8 @@ dist-electron/
 .vite/
 
 # ---------- 本地配置（含 API Key，切勿提交） ----------
-config/
+# 只忽略仓库根目录的运行期配置；不要写成 config/，那会连 electron/config/ 源码一起忽略
+/config/
 
 # ---------- 工作区数据（标签等用户数据） ----------
 .jallfinder/

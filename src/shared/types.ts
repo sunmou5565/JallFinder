@@ -75,6 +75,8 @@ export interface AiSettings {
   apiKey: string;
   baseUrl: string;
   model: string;
+  /** 单轮对话最多调用多少次工具（每步 = 一次模型请求） */
+  maxToolSteps: number;
   reasoning: ReasoningSettings;
 }
 
@@ -110,6 +112,15 @@ export interface ChatMessage {
   content: string;
   /** 随消息一起发给模型看的图片（绝对路径） */
   attachments?: string[];
+}
+
+/** ai:chat 的返回：回复正文 + 这一轮的生成速度 */
+export interface AiChatResult {
+  content: string;
+  /** 输出速度（token/秒，按最终那次请求的耗时计算） */
+  tokensPerSecond: number;
+  completionTokens: number;
+  elapsedMs: number;
 }
 
 /** 单条轨道信息（视频 / 音频） */

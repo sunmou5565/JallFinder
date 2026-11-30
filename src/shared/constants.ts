@@ -26,6 +26,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   apiKey: "",
   baseUrl: "https://api.openai.com/v1",
   model: "",
+  maxToolSteps: 40,
   reasoning: {
     enabled: false,
     levels: [
@@ -37,6 +38,10 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
     selectedLevel: "",
   },
 };
+
+/** 工具调用上限的可设置范围 */
+export const MIN_TOOL_STEPS = 1;
+export const MAX_TOOL_STEPS = 500;
 
 /** 压缩包类扩展名：双击不尝试解压，直接在资源管理器中定位 */
 export const ARCHIVE_EXTENSIONS = ["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "cab"];
