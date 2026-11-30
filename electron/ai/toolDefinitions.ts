@@ -51,7 +51,7 @@ export const AI_TOOL_DEFINITIONS = [
     function: {
       name: "view_image",
       description:
-        "查看图片内容（PNG / JPEG / WebP / GIF / BMP，单张不超过 8 MB）。图片会直接以图像形式提供给你，用来判断画面、海报、截图、分镜、字幕样张等。路径必须在已添加的工作区内。",
+        "查看图片内容（PNG / JPEG / WebP / GIF / BMP，单张不超过 8 MB）。图片会直接以图像形式提供给你，用来判断画面、海报、截图、分镜、字幕样张等。单轮对话最多回传 12 张图片，超出后只按文件名判断；需要看很多张时优先挑关键的那几张。路径必须在已添加的工作区内。",
       parameters: {
         type: "object",
         properties: { path: { type: "string", description: "图片文件的绝对路径" } },

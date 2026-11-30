@@ -91,6 +91,40 @@ function startServer() {
         send(400, { error: { message: "invalid request payload" } });
         return;
       }
+      if (state.mode === "loop") {
+        state.loopStep = (state.loopStep ?? 0) + 1;
+        if (!parsed.tools) {
+          send(200, { choices: [{ message: { role: "assistant", content: "已到上限，先汇总到这里" } }] });
+          return;
+        }
+        send(200, {
+          choices: [{
+            message: {
+              role: "assistant",
+              content: "",
+              tool_calls: [toolCall(`loop_${state.loopStep}`, "list_directory", { path: WORKSPACE })],
+            },
+          }],
+        });
+        return;
+      }
+      if (state.mode === "images") {
+        state.imageStep = (state.imageStep ?? 0) + 1;
+        if (state.imageStep <= 13) {
+          send(200, {
+            choices: [{
+              message: {
+                role: "assistant",
+                content: "",
+                tool_calls: [toolCall(`img_${state.imageStep}`, "view_image", { path: PNG_PATH })],
+              },
+            }],
+          });
+          return;
+        }
+        send(200, { choices: [{ message: { role: "assistant", content: "够了" } }] });
+        return;
+      }
       if (state.mode === "batch") {
         state.batchStep = (state.batchStep ?? 0) + 1;
         if (state.batchStep === 1) {
@@ -271,6 +305,32 @@ async function main() {
     after[2]?.role === "user" && (after[2].content ?? []).filter((part) => part?.type === "image_url").length === 2,
     JSON.stringify(after[2]?.content?.length),
   );
+
+  console.log("工具步数上限与图片预算");
+  state.mode = "loop";
+  const loopStart = state.requests.length;
+  const loopAnswer = await chat({ sender }, [{ role: "user", content: "把整个素材库整理一遍" }], undefined);
+  check("limit returns a summary instead of an error", loopAnswer === "已到上限，先汇总到这里", loopAnswer);
+  const loopRequests = state.requests.slice(loopStart);
+  check("tool steps capped at 40", loopRequests.length === 41, String(loopRequests.length));
+  const summaryBody = loopRequests[loopRequests.length - 1];
+  check("summary request sends no tools", summaryBody.tools === undefined && summaryBody.tool_choice === undefined, JSON.stringify(Object.keys(summaryBody)));
+  check("summary prompt explains the limit", String(summaryBody.messages[summaryBody.messages.length - 1].content).includes("上限"));
+
+  state.mode = "images";
+  const imgStart = state.requests.length;
+  const imgAnswer = await chat({ sender }, [{ role: "user", content: "看看这些图" }], undefined);
+  check("image run finishes", imgAnswer === "够了", imgAnswer);
+  const imgRequest = state.requests[state.requests.length - 1];
+  const imageParts = imgRequest.messages
+    .flatMap((message) => (Array.isArray(message.content) ? message.content : []))
+    .filter((part) => part?.type === "image_url").length;
+  check("image budget caps at 12", imageParts === 12, String(imageParts));
+  check(
+    "over-budget image is downgraded to text",
+    imgRequest.messages.some((message) => message.role === "tool" && String(message.content).includes("达到上限")),
+  );
+  check("image run used 14 requests", state.requests.length - imgStart === 14, String(state.requests.length - imgStart));
 
   server.close();
   fs.rmSync(ROOT, { recursive: true, force: true });

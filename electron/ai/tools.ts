@@ -734,7 +734,7 @@ export function collectDeleteTargets(call: ToolCallRequest, workspaces: Workspac
 export async function executeTool(
   call: ToolCallRequest,
   workspaces: Workspace[],
-  options: { deleteApproved: boolean; defaultRoot?: string },
+  options: { deleteApproved: boolean; defaultRoot?: string; viewImageDisabled?: boolean },
 ): Promise<ToolExecutionResult> {
   try {
     const args = call.arguments;
@@ -755,6 +755,9 @@ export async function executeTool(
         return { ok: true, data: await listArchive(target, { limit: Number.isFinite(limit) && limit > 0 ? limit : undefined }) };
       }
       case "view_image": {
+        if (options.viewImageDisabled) {
+          return { ok: false, error: "本轮图片已达到上限（12 张），不要再调用 view_image；请根据文件名、扩展名和元数据继续判断" };
+        }
         const target = guardPath(args.path, workspaces, "图片路径");
         if (!isImageFile(target)) throw new Error("只支持图片文件（png / jpg / jpeg / webp / gif / bmp）");
         const stats = await fs.stat(target);

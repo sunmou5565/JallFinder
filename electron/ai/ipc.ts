@@ -16,7 +16,12 @@ const MAX_TOTAL_CHARS = 60000;
 const MAX_ATTACHMENTS = 6;
 const MAX_IMAGES_PER_REQUEST = 10;
 const REQUEST_TIMEOUT_MS = 120000;
-const MAX_TOOL_STEPS = 8;
+/** 单轮最多跑多少步工具（每步 = 一次 API 请求） */
+const MAX_TOOL_STEPS = 40;
+/** 单轮最多把多少张图片塞回模型（防止上下文爆掉） */
+const MAX_TOOL_IMAGES = 12;
+/** 单轮总耗时上限：到点后不再调工具，直接收尾（40 步 × 一次十来秒，留足整理类任务的余量） */
+const MAX_TURN_MS = 10 * 60 * 1000;
 const APPROVAL_TIMEOUT_MS = 180000;
 
 /** 待用户批准的删除请求 */
@@ -172,14 +177,21 @@ function containsImageParts(messages: unknown[]): boolean {
   });
 }
 
-async function callChatApi(ai: { apiKey: string; baseUrl: string; model: string }, messages: unknown[], reasoningEffort: string | null) {
+async function callChatApi(
+  ai: { apiKey: string; baseUrl: string; model: string },
+  messages: unknown[],
+  reasoningEffort: string | null,
+  options: { useTools?: boolean } = {},
+) {
   const body: Record<string, unknown> = {
     model: ai.model,
     messages,
-    tools: AI_TOOL_DEFINITIONS,
-    tool_choice: "auto",
     stream: false,
   };
+  if (options.useTools !== false) {
+    body.tools = AI_TOOL_DEFINITIONS;
+    body.tool_choice = "auto";
+  }
   if (reasoningEffort) body.reasoning_effort = reasoningEffort;
 
   let response: Response;
@@ -259,6 +271,8 @@ export function registerAiIpc() {
     }
 
     const sender = event.sender;
+    const startedAt = Date.now();
+    let injectedImages = 0;
 
     for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
       const message = await callChatApi(ai, conversation, reasoningEffort);
@@ -296,7 +310,11 @@ export function registerAiIpc() {
 
       for (const call of parsed) {
         emitToolEvent(sender, { id: call.id, name: call.name, phase: "start", target: summarizeTarget(call.arguments) });
-        const result = await executeTool(call, workspaces, { deleteApproved: approved, defaultRoot: config.activePath });
+        const result = await executeTool(call, workspaces, {
+          deleteApproved: approved,
+          defaultRoot: config.activePath,
+          viewImageDisabled: injectedImages >= MAX_TOOL_IMAGES,
+        });
         emitToolEvent(sender, {
           id: call.id,
           name: call.name,
@@ -305,14 +323,17 @@ export function registerAiIpc() {
           ok: result.ok,
           error: result.error ?? "",
         });
-        conversation.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: JSON.stringify(result.ok ? { ok: true, result: result.data } : { ok: false, error: result.error }),
-        });
-        if (result.ok && result.images && result.images.length > 0) {
-          images.push({ label: summarizeTarget(call.arguments), parts: result.images });
+
+        let payload = result.ok ? { ok: true, result: result.data } : { ok: false, error: result.error };
+        let usable = result.ok && result.images && result.images.length > 0 ? result.images : [];
+        // 单轮图片总量有上限：超了就只保留文字结论，避免上下文被图片塞爆
+        if (usable.length > 0 && injectedImages + usable.length > MAX_TOOL_IMAGES) {
+          payload = { ok: true, result: { ...(result.data as Record<string, unknown>), note: "本轮已发送的图片数量达到上限，这张图片没有作为图像发送，只能根据文件名和元数据判断" } };
+          usable = [];
         }
+        injectedImages += usable.length;
+        conversation.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(payload) });
+        if (usable.length > 0) images.push({ label: summarizeTarget(call.arguments), parts: usable });
       }
 
       // 图片只能以用户消息的 image_url 部件回传（tool 消息只收文本）。
@@ -326,8 +347,24 @@ export function registerAiIpc() {
           ],
         });
       }
+
+      if (Date.now() - startedAt > MAX_TURN_MS) break;
     }
 
-    throw new Error("工具调用次数过多，已中止本次请求");
+    // 到达步数 / 时间上限：不让模型继续调工具，改成基于已有信息收尾，而不是直接报错
+    try {
+      const summary = await callChatApi(ai, [
+        ...conversation,
+        {
+          role: "user",
+          content: "本轮工具调用已达上限。请不要再调用工具，直接基于已经查到的信息给出结论、已完成的部分，以及还需要我确认或继续的事项。",
+        },
+      ], reasoningEffort, { useTools: false });
+      const content = typeof summary.content === "string" ? summary.content.trim() : "";
+      if (content) return content;
+    } catch {
+      // 收尾请求失败时退回下面的兜底文案
+    }
+    throw new Error(`工具调用次数过多（上限 ${MAX_TOOL_STEPS} 步），本轮先停在这里。可以让我继续，或者把任务拆成几件小事。`);
   });
 }
