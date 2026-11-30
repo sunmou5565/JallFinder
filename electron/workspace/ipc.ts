@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import type { BigIntStats } from "node:fs";
 import { compileAdvancedFilter } from "./searchFilter";
 import { looksLikeText } from "./textSniff";
+import { isHiddenDirent } from "./hiddenEntries";
 import { extractDocumentText, isDocumentFile, readSpreadsheet } from "../ai/documents";
 import { probeMediaFile } from "../media/probe";
 import { reconcileWorkspaceTags, createTagResolver } from "../tags/ipc";
@@ -220,7 +221,9 @@ export function registerWorkspaceIpc() {
 
   ipcMain.handle("workspace:read-directory", async (_event, directoryPath: unknown) => {
     const resolvedPath = requirePath(directoryPath, "目录路径");
-    const children = await fs.readdir(resolvedPath, { withFileTypes: true });
+    const allChildren = await fs.readdir(resolvedPath, { withFileTypes: true });
+    // .jallfinder 这类内部目录不参与展示（标签数据走 tags:load）
+    const children = allChildren.filter((child) => !isHiddenDirent(child));
     const entries = await Promise.all(children.map(async (child) => {
       const fullPath = path.join(resolvedPath, child.name);
       try {
@@ -286,6 +289,8 @@ export function registerWorkspaceIpc() {
       children.sort((a, b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true, sensitivity: "base" }));
       for (const child of children) {
         if (child.isSymbolicLink()) continue;
+        // 内部元数据目录既不进队列也不进结果
+        if (isHiddenDirent(child)) continue;
         const childPath = path.join(currentPath, child.name);
         const isDirectory = child.isDirectory();
         if (isDirectory) pendingDirectories.push(childPath);

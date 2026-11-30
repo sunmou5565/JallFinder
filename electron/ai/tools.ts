@@ -5,6 +5,7 @@ import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { shell } from "electron";
 import { probeMediaFile as probeMedia } from "../media/probe";
+import { isHiddenDirent } from "../workspace/hiddenEntries";
 import { listArchive } from "./archives";
 import { documentKindOf, extractDocumentText, legacyDocumentHint } from "./documents";
 import { isImageFile, readImagePart, type ImagePart } from "./vision";
@@ -91,7 +92,8 @@ function entryKind(stats: Awaited<ReturnType<typeof fs.lstat>>) {
 }
 
 async function listDirectory(target: string) {
-  const children = await fs.readdir(target, { withFileTypes: true });
+  // .jallfinder 这类内部元数据目录不展示（与界面保持一致）
+  const children = (await fs.readdir(target, { withFileTypes: true })).filter((child) => !isHiddenDirent(child));
   const entries = [] as {
     name: string;
     type: string;
@@ -209,7 +211,7 @@ async function directoryTree(root: string, depth: number) {
     if (truncated) return;
     let children;
     try {
-      children = await fs.readdir(current, { withFileTypes: true });
+      children = (await fs.readdir(current, { withFileTypes: true })).filter((child) => !isHiddenDirent(child));
     } catch {
       lines.push(`${prefix}  [无法读取]`);
       return;
@@ -287,7 +289,7 @@ async function searchFiles(root: string, args: Record<string, unknown>) {
     const { dir, level } = pending.shift()!;
     let children;
     try {
-      children = await fs.readdir(dir, { withFileTypes: true });
+      children = (await fs.readdir(dir, { withFileTypes: true })).filter((child) => !isHiddenDirent(child));
     } catch {
       continue;
     }

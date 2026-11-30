@@ -91,6 +91,16 @@ const call = (name, args) => ({ id: "t", name, arguments: args });
   const listResult = await executeTool(call("list_directory", { path: root }), workspaces, { deleteApproved: false });
   check("list directory", listResult.ok && listResult.data.entries.some((e) => e.name === "docs"), listResult.error);
 
+  // 内部元数据目录（.jallfinder / .af）不展示给用户，也不进搜索结果
+  fs.mkdirSync(path.join(root, ".jallfinder"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".jallfinder", "tags.yaml"), "definitions: []\nassignments: {}\n");
+  const hiddenList = await executeTool(call("list_directory", { path: root }), workspaces, { deleteApproved: false });
+  check("hidden dir not listed", hiddenList.ok && !hiddenList.data.entries.some((e) => e.name === ".jallfinder"), JSON.stringify(hiddenList.data?.entries?.map((e) => e.name)));
+  const hiddenTree = await executeTool(call("directory_tree", { path: root }), workspaces, { deleteApproved: false });
+  check("hidden dir not in tree", hiddenTree.ok && !JSON.stringify(hiddenTree.data).includes(".jallfinder"));
+  const hiddenSearch = await executeTool(call("search_files", { root, query: "tags" }), workspaces, { deleteApproved: false });
+  check("hidden dir not searched", hiddenSearch.ok && !JSON.stringify(hiddenSearch.data).includes(".jallfinder"), JSON.stringify(hiddenSearch.data));
+
   // 移动（重命名 + 移入目录）
   const moveResult = await executeTool(call("move_entry", {
     source: path.join(root, "docs", "note.md"), destination: path.join(root, "docs", "renamed.md"),
