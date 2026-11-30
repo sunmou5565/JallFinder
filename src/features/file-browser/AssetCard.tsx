@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { Card } from "@heroui/react";
 import {
   AudioLines,
@@ -17,6 +17,7 @@ import { formatModified, formatSize } from "../../shared/format";
 import { fileKind, getMediaInfo, mediaBadgeText, type FileKind } from "../../shared/media";
 import { relativeParentPath } from "../../shared/paths";
 import { requestVideoPoster } from "./videoPoster";
+import { canAcceptDrop, setDragPaths } from "./dragPaths";
 import { ui } from "../../app/ui";
 
 /** 文档类扩展名：卡片上用统一的文档图标，而不是「未知文件」 */
@@ -93,6 +94,8 @@ export function AssetCard({
   onOpenDefault,
   onContextMenu,
   onTagClick,
+  onDragPaths,
+  onDropInto,
 }: {
   entry: WorkspaceEntry;
   selected: boolean;
@@ -104,7 +107,12 @@ export function AssetCard({
   onOpenDefault: () => void;
   onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
   onTagClick?: (tagName: string) => void;
+  /** 开始拖动时要带走哪些路径（选中多张时整批带走） */
+  onDragPaths?: () => string[];
+  /** 把东西拖到这张卡片上（仅文件夹会响应） */
+  onDropInto?: (event: DragEvent<HTMLElement>) => void;
 }) {
+  const [isDropActive, setIsDropActive] = useState(false);
   const previewRef = useRef<HTMLDivElement>(null);
   const [thumbnail, setThumbnail] = useState<string | null>(null);
   const [badge, setBadge] = useState("");
@@ -179,12 +187,34 @@ export function AssetCard({
   return (
     <Card
       variant="secondary"
-      className={`asset-card group relative min-w-0 select-none cursor-default overflow-hidden rounded-[10px] border bg-[var(--jf-surface-1)] outline-none transition-colors duration-150 hover:border-[var(--jf-border-strong)] hover:bg-[var(--jf-surface-2)] focus-visible:border-[var(--jf-accent)] ${cardStateClass} ${isCut ? "opacity-50 grayscale" : ""}`}
+      className={`asset-card group relative min-w-0 select-none cursor-default overflow-hidden rounded-[10px] border bg-[var(--jf-surface-1)] outline-none transition-colors duration-150 hover:border-[var(--jf-border-strong)] hover:bg-[var(--jf-surface-2)] focus-visible:border-[var(--jf-accent)] ${cardStateClass} ${isCut ? "opacity-50 grayscale" : ""} ${isDropActive ? "!border-[var(--jf-accent-strong)] bg-[var(--jf-accent-soft)] ring-2 ring-[var(--jf-accent-strong)]" : ""}`}
       data-entry-card="true"
       data-selected={selected ? "true" : "false"}
       role="button"
       tabIndex={0}
       aria-label={`${entry.name}${entry.isDirectory ? "，文件夹" : ""}`}
+      draggable
+      onDragStart={(event) => {
+        const paths = onDragPaths?.() ?? [entry.path];
+        setDragPaths(event.dataTransfer, paths);
+        event.dataTransfer.effectAllowed = "copyMove";
+      }}
+      onDragOver={entry.isDirectory && onDropInto
+        ? (event) => {
+          if (!canAcceptDrop(event.dataTransfer)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = event.ctrlKey ? "copy" : "move";
+          if (!isDropActive) setIsDropActive(true);
+        }
+        : undefined}
+      onDragLeave={entry.isDirectory && onDropInto ? () => setIsDropActive(false) : undefined}
+      onDrop={entry.isDirectory && onDropInto
+        ? (event) => {
+          setIsDropActive(false);
+          onDropInto(event);
+        }
+        : undefined}
       onClick={onSelect}
       onContextMenu={onContextMenu}
       onDoubleClick={() => { if (entry.isDirectory) onOpen(); else onOpenDefault(); }}

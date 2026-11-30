@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, Card, Input, Spinner } from "@heroui/react";
 import {
   ArrowLeft,
@@ -32,6 +32,7 @@ import { PreviewPanel } from "../features/preview/PreviewPanel";
 import { MediaPreviewPanel } from "../features/preview/MediaPreviewPanel";
 import { SpreadsheetPreview } from "../features/preview/SpreadsheetPreview";
 import { getMediaPreviewKind } from "../features/preview/mediaTypes";
+import { canAcceptDrop, hasExternalFiles, readDragPaths, resolveDropOperation } from "../features/file-browser/dragPaths";
 import { SettingsPanel } from "../features/settings/SettingsPanel";
 import { WorkspaceSidebar, type SidebarView } from "../features/workspaces/WorkspaceSidebar";
 import { ContextMenu } from "../shared/components/ContextMenu";
@@ -975,6 +976,81 @@ export default function App() {
     onMove: moveSelection,
   });
 
+  // ---------- 拖放：系统拖入 / 内部拖到文件夹与面包屑 ----------
+  const [isExternalDropActive, setIsExternalDropActive] = useState(false);
+  const [dropCrumbPath, setDropCrumbPath] = useState("");
+
+  const handleDropInto = async (targetDirectory: string, event: ReactDragEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!targetDirectory) return;
+    const internalPaths = readDragPaths(event.dataTransfer);
+    const isInternal = internalPaths.length > 0;
+    const sourcePaths = isInternal
+      ? internalPaths
+      : hasExternalFiles(event.dataTransfer)
+        ? window.workspaceApi.getDroppedPaths(Array.from(event.dataTransfer.files))
+        : [];
+    if (sourcePaths.length === 0) {
+      if (!isInternal && hasExternalFiles(event.dataTransfer)) {
+        setError("没有取到拖入文件的路径，请改用 Ctrl+C / Ctrl+V 复制粘贴");
+      }
+      return;
+    }
+    const operation = resolveDropOperation({ internal: isInternal, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey });
+    // 拖回原来的目录等于没动，别去走一遍搬运
+    const normalizedTarget = targetDirectory.replace(/[\\/]+$/, "").toLowerCase();
+    const targets = operation === "cut"
+      ? sourcePaths.filter((item) => parentPath(item).toLowerCase() !== normalizedTarget)
+      : sourcePaths;
+    if (targets.length === 0) return;
+    setError("");
+    try {
+      await window.workspaceApi.transferEntries(targets, targetDirectory, operation);
+      flashNotice(`${operation === "copy" ? "已复制" : "已移动"} ${targets.length} 项`);
+      setSelectedPaths([]);
+      refreshCurrentView();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "拖放失败";
+      setError(message.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, ""));
+    }
+  };
+
+  // 从系统拖文件进窗口：显示一个提示层，并阻止 Chromium 默认的「打开这个文件」
+  useEffect(() => {
+    let depth = 0;
+    const isFileDrag = (event: DragEvent) => Boolean(event.dataTransfer) && Array.from(event.dataTransfer!.types).includes("Files");
+    const onEnter = (event: DragEvent) => {
+      if (!isFileDrag(event)) return;
+      depth += 1;
+      setIsExternalDropActive(true);
+    };
+    const onLeave = (event: DragEvent) => {
+      if (!isFileDrag(event)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setIsExternalDropActive(false);
+    };
+    const onOver = (event: DragEvent) => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = event.shiftKey ? "move" : "copy";
+    };
+    const onDrop = () => {
+      depth = 0;
+      setIsExternalDropActive(false);
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("dragover", onOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("dragover", onOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+
   const fileGrid = (
     <FileGrid
       gridRef={gridScrollRef}
@@ -1001,6 +1077,8 @@ export default function App() {
       onDelete={deleteCheckedEntries}
       onPaste={() => void pasteClipboardEntry()}
       onBackgroundClick={closePreview}
+      onDragPaths={(entry) => (selectedPaths.includes(entry.path) ? selectedPaths : [entry.path])}
+      onDropInto={(targetPath, event) => void handleDropInto(targetPath || activePath, event)}
     />
   );
 
@@ -1078,21 +1156,38 @@ export default function App() {
                   breadcrumbs.map((crumb, index) => (
                     <Fragment key={`${crumb.path}-${index}`}>
                       {index > 0 && <ChevronRight size={13} className="shrink-0 text-[var(--jf-fg-faint)]" />}
-                      {crumb.isCurrent || !crumb.path ? (
-                        <span className={crumb.path ? ui.pathCurrent : ui.pathEllipsis} title={crumb.path || undefined}>
-                          {crumb.label}
-                        </span>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className={ui.pathCrumb}
-                          aria-label={`跳转到 ${crumb.label}`}
-                          onPress={() => void navigateTo(crumb.path)}
-                        >
-                          <span className="truncate" title={crumb.path}>{crumb.label}</span>
-                        </Button>
-                      )}
+                      <span
+                        className={`flex min-w-0 items-center rounded-md ${dropCrumbPath === crumb.path ? "ring-2 ring-[var(--jf-accent-strong)]" : ""}`}
+                        onDragOver={(event) => {
+                          if (!crumb.path || !canAcceptDrop(event.dataTransfer)) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          event.dataTransfer.dropEffect = event.ctrlKey ? "copy" : "move";
+                          if (dropCrumbPath !== crumb.path) setDropCrumbPath(crumb.path);
+                        }}
+                        onDragLeave={() => setDropCrumbPath((current) => (current === crumb.path ? "" : current))}
+                        onDrop={(event) => {
+                          setDropCrumbPath("");
+                          if (!crumb.path) return;
+                          void handleDropInto(crumb.path, event);
+                        }}
+                      >
+                        {crumb.isCurrent || !crumb.path ? (
+                          <span className={crumb.path ? ui.pathCurrent : ui.pathEllipsis} title={crumb.path || undefined}>
+                            {crumb.label}
+                          </span>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className={ui.pathCrumb}
+                            aria-label={`跳转到 ${crumb.label}`}
+                            onPress={() => void navigateTo(crumb.path)}
+                          >
+                            <span className="truncate" title={crumb.path}>{crumb.label}</span>
+                          </Button>
+                        )}
+                      </span>
                     </Fragment>
                   ))
                 )}
@@ -1194,7 +1289,15 @@ export default function App() {
               }}
             >
               <Panel id="files" defaultSize="100%" minSize={280} className="h-full min-h-0 min-w-0 overflow-hidden">
-                {fileGrid}
+                <div className="relative h-full min-h-0">
+                  {fileGrid}
+                  {isExternalDropActive && (
+                    <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-[var(--jf-accent)] bg-[var(--jf-surface-1)]/95 text-[12px] text-[var(--jf-fg)]">
+                      <span>松开即可复制到「{activePath ? leafName(activePath) : "当前目录"}」</span>
+                      <span className="text-[10px] text-[var(--jf-fg-muted)]">按住 Shift 改为移动</span>
+                    </div>
+                  )}
+                </div>
               </Panel>
               <Separator
                 id="preview-resize"

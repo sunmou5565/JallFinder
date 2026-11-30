@@ -168,6 +168,7 @@ node ~/.dsh/skills/heroui-react/scripts/get_docs.mjs /docs/react/getting-started
 - 取色：颜色主题的强调色取自 **Ant Design 官方色阶**（geekblue / green / gold / purple / magenta）；主体表面是**低饱和近中性染色**（侧栏 0.3、面板 0.52 透明度），所以整体有色调但不刺眼。
 - 强调色分两层：`--jf-accent`（柔和色，文字/图标/描边）与 `--ui-accent`（饱和色，HeroUI 控件如滑杆/开关/主按钮，配白色前景）。**不要**把柔和色直接塞给 HeroUI 的 `--accent`，也不要硬改 `.slider__thumb::after`（那是圆点本体）。
 - **标签**：右键文件 → 标签…，可打标签、改颜色（8 色循环）、新建/删除；文件卡片显示彩色胶囊。数据存工作区 `.jallfinder/tags.yaml`，以文件 ID（`dev:ino`，NTFS 文件 ID）为键，**重命名/移动后标签跟随**；`WorkspaceEntry.fileId` 由主进程 `fs.stat(..., { bigint: true })` 提供
+- **拖放**：卡片可拖（`draggable`，选中多项时整批带走，payload 用 `application/x-jallfinder-paths` 存绝对路径）；落点是文件夹卡片、面包屑任意一级、网格空白处（= 当前目录）。内部拖动默认**移动**、按住 Ctrl 复制；从资源管理器拖入默认**复制**、按住 Shift 移动（拖入时铺一层提示遮罩）。外部路径通过 preload 的 `getDroppedPaths`（`webUtils.getPathForFile`，Electron 已移除 `File.path`）取，落地复用 `workspace:transfer-entries`（同名自动加「(副本 - n)」，跨盘自动降级为复制+删除）
 - **左侧面板双视图**：顶部标签切换「工作区」（Accordion 目录树）与「AI」（对话面板）
 - **AI 对话**：回复以 Markdown 渲染（marked + DOMPurify，链接不跳转）；API Key、Base URL、模型名称在设置窗「AI」分类配置，落盘 `config/jallfinder.yaml` 的 `ai:` 段；请求由主进程代理发出，密钥不下发渲染层
 - **看图（多模态）**：两条通路都走 OpenAI 兼容的 `image_url` data URL 部件——① 工具 `view_image`（`electron/ai/vision.ts`），工具消息本身只能放文本，所以读完图片后主进程会在工具结果后面补一条带图片的用户消息；② 对话面板「附图」按钮，把文件网格里选中的图片作为 `ChatMessage.attachments`（绝对路径）随用户消息发出，主进程再读盘转 data URL。单张 ≤ 8 MB，单条消息 ≤ 6 张、单次请求 ≤ 10 张；无视觉能力的模型会返回 400，`callChatApi` 会把这类报错翻译成「当前模型不接受图片输入」

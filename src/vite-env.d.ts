@@ -64,6 +64,7 @@ declare global {
       createEntry: (directoryPath: string, name: string, entryKind: "file" | "directory") => Promise<void>;
       renameEntry: (entryPath: string, name: string) => Promise<string>;
       transferEntries: (sourcePaths: string[], targetDirectory: string, operation: "copy" | "cut") => Promise<void>;
+      getDroppedPaths: (files: File[]) => string[];
       minimize: () => Promise<void>;
       toggleMaximize: () => Promise<boolean>;
       isMaximized: () => Promise<boolean>;

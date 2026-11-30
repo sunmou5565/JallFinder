@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron";
 
 interface AppSettingsShape {
   searchMode: "wildcard" | "regex" | "advanced";
@@ -79,6 +79,16 @@ contextBridge.exposeInMainWorld("workspaceApi", {
     ipcRenderer.invoke("workspace:rename-entry", entryPath, name),
   transferEntries: (sourcePaths: string[], targetDirectory: string, operation: "copy" | "cut"): Promise<void> =>
     ipcRenderer.invoke("workspace:transfer-entries", sourcePaths, targetDirectory, operation),
+  /** 从系统拖进来时取文件的绝对路径（Electron 已经移除 File.path） */
+  getDroppedPaths: (files: File[]): string[] => files
+    .map((file) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return "";
+      }
+    })
+    .filter((value) => Boolean(value)),
   minimize: (): Promise<void> => ipcRenderer.invoke("window:minimize"),
   toggleMaximize: (): Promise<boolean> => ipcRenderer.invoke("window:toggle-maximize"),
   isMaximized: (): Promise<boolean> => ipcRenderer.invoke("window:is-maximized"),
